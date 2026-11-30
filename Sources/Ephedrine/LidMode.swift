@@ -428,13 +428,15 @@ extension AppController {
     }
 
     /// App Nap can stretch the 3s tick past a nap's few seconds, so check-ins
-    /// would never start. Opt out while they're on (this doesn't stop sleep).
+    /// (and the wake for a usage-limit resume) would never start. Opt out while
+    /// either is on (this doesn't stop sleep).
     func updateCheckInActivity() {
-        if settings.lidRemoteCheckIn, checkInActivity == nil {
+        let wanted = settings.lidRemoteCheckIn || settings.autoResumeLimit
+        if wanted, checkInActivity == nil {
             checkInActivity = ProcessInfo.processInfo.beginActivity(
                 options: .userInitiatedAllowingIdleSystemSleep,
-                reason: "Checking for Remote Control messages when the Mac naps")
-        } else if !settings.lidRemoteCheckIn, let a = checkInActivity {
+                reason: "Checking for Remote Control messages or a usage-limit reset when the Mac naps")
+        } else if !wanted, let a = checkInActivity {
             ProcessInfo.processInfo.endActivity(a)
             checkInActivity = nil
         }

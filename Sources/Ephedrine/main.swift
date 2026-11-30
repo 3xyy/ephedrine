@@ -37,6 +37,10 @@ final class AppController: NSObject, NSApplicationDelegate, NSMenuDelegate, UNUs
     var manualKeepAwake = false
     var claudeWorkingCached = false
     var limitResumeAts: [Date] = []                 // scheduled usage-limit resumes (from the terminal scan)
+    var limitUnhandledAts: [Date] = []              // those among them not typed or given up on yet
+    var limitWake = LimitWake()                     // wakes a napping Mac for a resume it slept into
+    var limitWakeID = IOPMAssertionID(0)            // the "user is active" request that makes that nap a full wake
+    var limitWakeSkipNoted: Date?                   // the due resume already logged as not getting a wake
     /// A usage-limit wait is keeping the Mac awake (on battery only within an hour of the reset).
     var limitWaitPending: Bool { limitWaitHolds(resumeAts: limitResumeAts, now: Date(), onBattery: !onACPower()) }
     var retryPending = false                        // an auto-continue retry is scheduled
@@ -145,6 +149,8 @@ final class AppController: NSObject, NSApplicationDelegate, NSMenuDelegate, UNUs
         let resumeLimit: Bool
         let watchWorking: Bool
         let canType: Bool   // false while asleep / in a dark wake / just after waking
+        let fullyAwake: Bool   // not napping (a late usage-limit resume is only judged then)
+        let wokeForLimit: Bool // Ephedrine woke the Mac for a usage-limit resume: it may be typed late
         let cmuxCLI: String?   // the running cmux's CLI, nil when cmux isn't running
         let afterOurSleep: Bool   // a battery pause slept the Mac and resumed Claude in the last 10 min
         let networkDown: Bool     // no network path: a "continue" would only fail (continueDue)
@@ -429,7 +435,8 @@ final class AppController: NSObject, NSApplicationDelegate, NSMenuDelegate, UNUs
         }
         let manualActive = !mustStop && (manualKeepAwake || keepAwakeUntil != nil)
         let claudeWorkingNow = settings.keepAwakeClaudeWorking && claudeWorkingCached
-        let limitWaitNow = settings.autoResumeLimit && limitWaitPending
+        let limitWakeHold = stepLimitWake(mustStop: mustStop)
+        let limitWaitNow = settings.autoResumeLimit && (limitWaitPending || limitWakeHold)
         let idle = hidIdleSeconds()
         var extraActive = false
         var detectorsPending = false   // Claude just stopped and the detectors haven't answered yet
@@ -553,6 +560,7 @@ final class AppController: NSObject, NSApplicationDelegate, NSMenuDelegate, UNUs
             let flags = ScanFlags(mode: settings.autoContinueMode, resumeLimit: settings.autoResumeLimit,
                                   watchWorking: settings.keepAwakeClaudeWorking,
                                   canType: fullyAwake && Date().timeIntervalSince(lastFullWake) > postWakeQuiet,
+                                  fullyAwake: fullyAwake, wokeForLimit: limitWake.holding,
                                   cmuxCLI: runningCmuxCLI(),
                                   afterOurSleep: Date().timeIntervalSince(claudeResumedAt) < 600,
                                   networkDown: outage.downSince != nil, networkBackAt: networkBackAt,
@@ -624,7 +632,8 @@ final class AppController: NSObject, NSApplicationDelegate, NSMenuDelegate, UNUs
         // Stay awake only for a scheduled wait, never just because limit text
         // is on screen. Stale text would otherwise hold the Mac awake for days.
         let resumeAts = limitEpisodes.values.compactMap(\.resumeAt)
-        DispatchQueue.main.async { [weak self] in self?.limitResumeAts = resumeAts }
+        let unhandled = limitEpisodes.values.filter { !$0.resumed }.compactMap(\.resumeAt)
+        DispatchQueue.main.async { [weak self] in self?.limitResumeAts = resumeAts; self?.limitUnhandledAts = unhandled }
     }
 
     /// A network path update (main thread). After an outage of `outageNudgeSeconds`
@@ -728,7 +737,7 @@ final class AppController: NSObject, NSApplicationDelegate, NSMenuDelegate, UNUs
             continueStates[tab.key] = st
         }
 
-        if flags.resumeLimit { resumeDueLimits(tabs, now: now, sourceRead: sourceRead, cmux: cmux) }
+        if flags.resumeLimit { resumeDueLimits(tabs, now: now, sourceRead: sourceRead, cmux: cmux, flags: flags) }
     }
 
     /// Runs on continueQueue. A usage-limit wall is on this tab: answer Claude
@@ -779,14 +788,15 @@ final class AppController: NSObject, NSApplicationDelegate, NSMenuDelegate, UNUs
         }
         ep.resumeAt = reset.addingTimeInterval(60)
         logLine("usage limit on \(key): resets \(clockStr(reset)), "
-                + (onACPower() ? "staying awake; " : "on battery, so awake only for the last hour; ")
+                + (onACPower() ? "staying awake; "
+                   : "on battery, so awake only for the last hour (asleep at the reset with the lid open, it's woken at its next nap); ")
                 + (ep.claudeResumes ? "Claude Code will continue by itself" : "will type continue at \(clockStr(ep.resumeAt))"))
     }
 
     /// Runs on continueQueue. For one source's keys (`cmux` or Terminal's):
     /// types "continue" for waits whose reset has passed, and forgets episodes
     /// whose limit is no longer on screen.
-    func resumeDueLimits(_ tabs: [ScanTab], now: Date, sourceRead: (String) -> Bool, cmux: Bool) {
+    func resumeDueLimits(_ tabs: [ScanTab], now: Date, sourceRead: (String) -> Bool, cmux: Bool, flags: ScanFlags) {
         let byKey = Dictionary(tabs.map { ($0.key, $0) }, uniquingKeysWith: { a, _ in a })
         let atPlainPrompt: (String) -> Bool = {
             claudeUIVisible($0) && !menuVisible($0) && !claudeWorkingVisible($0) && !claudeAutoResumeVisible($0)
@@ -798,12 +808,18 @@ final class AppController: NSObject, NSApplicationDelegate, NSMenuDelegate, UNUs
             if !showing && sourceRead(key) { limitEpisodes.removeValue(forKey: key); continue }   // a failed read says nothing; keep
             guard let at = ep.resumeAt, now >= at, !ep.resumed, let tab else { continue }
             let text = tab.text
+            let step = limitResumeStep(sinceDue: now.timeIntervalSince(at), fullyAwake: flags.fullyAwake,
+                                       wokenForIt: flags.wokeForLimit, claudeResumes: ep.claudeResumes,
+                                       autoResumeShowing: claudeAutoResumeVisible(text), atPlainPrompt: atPlainPrompt(text))
+            if step == .wait { continue }   // napping: judged once the Mac is properly awake
             ep.resumed = true
-            if now > at + limitWaitGrace {
+            switch step {
+            case .wait: break
+            case .missed:
                 logLine("usage limit on \(key): reset passed while the Mac was asleep, not typing")
-            } else if ep.claudeResumes {
+            case .claudeContinues:
                 logLine("usage limit on \(key): reset passed, Claude Code continues by itself")
-            } else if atPlainPrompt(text) {
+            case .type:
                 if cmuxScan.stuck.contains(key) {
                     logLine("usage limit on \(key): reset passed, not typing: typing there changed nothing before")
                 } else {
@@ -817,7 +833,7 @@ final class AppController: NSObject, NSApplicationDelegate, NSMenuDelegate, UNUs
                         logLine("usage limit on \(key): reset passed → typed continue")
                     }
                 }
-            } else {
+            case .notAtPrompt:
                 logLine("usage limit on \(key): reset passed, but the screen isn't at a plain prompt, so not typing")
             }
             limitEpisodes[key] = ep
@@ -1798,6 +1814,7 @@ final class AppController: NSObject, NSApplicationDelegate, NSMenuDelegate, UNUs
             logLine("auto-continue set to \(settings.autoContinueMode.rawValue)")
         case "autoResumeLimit":
             let on = settings.autoResumeLimit
+            updateCheckInActivity()
             continueQueue.async { [weak self] in
                 self?.limitEpisodes.removeAll()
                 if on { _ = terminalTabsSnapshot() }
