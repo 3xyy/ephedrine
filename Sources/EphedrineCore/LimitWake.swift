@@ -47,8 +47,8 @@ public enum LimitWakeEvent: Equatable, Sendable {
 
 public struct LimitWakeInputs {
     public var due: Date?           // limitResumeDue: a resume time that has come and isn't handled
-    /// The setting is on, the lid is open, "I'm leaving" is off, and nothing
-    /// says stop (the battery limit, a heat stop, Claude paused for the battery).
+    /// Keep-awake and the setting are on, the lid is open, "I'm leaving" is off, and
+    /// nothing says stop (the battery limit, a heat stop, Claude paused for the battery).
     public var allowed: Bool
     public var fullyAwake: Bool     // systemFullyAwake: false in a nap
     public var sleepStarting: Bool  // macOS announced a sleep in the last minute

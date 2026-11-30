@@ -11,7 +11,8 @@ extension AppController {
         let due = limitResumeDue(limitUnhandledAts, now: now)
         let lidShut = lidClosedNow()
         let paused = !claudePausedProcesses.isEmpty
-        let allowed = settings.autoResumeLimit && !lidShut && !awayMode && !mustStop && !paused
+        // With the main switch off Ephedrine holds nothing awake, so it wakes nothing either.
+        let allowed = settings.enabled && settings.autoResumeLimit && !lidShut && !awayMode && !mustStop && !paused
         let event = limitWake.step(LimitWakeInputs(due: due, allowed: allowed, fullyAwake: fullyAwake,
                                                    sleepStarting: now.timeIntervalSince(lastWillSleep) < 60, now: now))
         switch event {
@@ -32,7 +33,7 @@ extension AppController {
             if limitWake.asking { declareLimitWake() }   // ask again until it wakes
         }
         // Say once why a due resume isn't getting a wake: the wait is lost until the owner is back.
-        if let due, settings.autoResumeLimit, !fullyAwake, !allowed, limitWakeSkipNoted != due {
+        if let due, settings.enabled, settings.autoResumeLimit, !fullyAwake, !allowed, limitWakeSkipNoted != due {
             limitWakeSkipNoted = due
             let why = lidShut ? "the lid is shut" : awayMode ? "I'm leaving is on" : paused ? "Claude is paused for the battery"
                 : "the battery is at its limit or the Mac is too hot"

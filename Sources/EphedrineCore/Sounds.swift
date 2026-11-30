@@ -28,7 +28,7 @@ public enum SoundEvent: String, CaseIterable, Sendable {
             return "The last Claude still working is done. Set to None, it sounds like any other session finishing."
         case .sleepSoon: return "Comes with the notice that the Mac sleeps in a few seconds."
         case .battery: return "The battery reached your limit, or Claude is about to be paused to save it."
-        case .usage: return "Your usage passed the alert level, or a session hit its limit."
+        case .usage: return "Your usage passed the alert level. With “Continue after a usage limit resets” on, also when a session hits its limit."
         case .attention:
             return "Auto-continue gave up, the Mac got too hot, lid-closed mode stopped, or the cmux password needs saving again."
         }

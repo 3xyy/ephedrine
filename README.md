@@ -86,7 +86,7 @@ Shortcuts work from any app. ⌃⌥⌘E opens the menu and ⌃⌥⌘L is "I'm le
 
 ### Sounds
 
-Ephedrine can play a sound when something happens, so you don't have to watch the screen. By default you hear one when a Claude session finishes its turn and is waiting for you, when the Mac is about to sleep, when the battery reaches your limit, when you hit a usage limit or your usage alert, and when something needs you (auto-continue gave up, the Mac got too hot, lid-closed mode stopped, or the cmux password needs saving again). There's also a separate sound for when the last working session finishes, which starts set to None.
+Ephedrine can play a sound when something happens, so you don't have to watch the screen. By default you hear one when a Claude session finishes its turn and is waiting for you, when the Mac is about to sleep, when the battery reaches your limit, when your usage passes the alert level (and when a session hits its limit, if you've turned on continuing after a usage limit), and when something needs you (auto-continue gave up, the Mac got too hot, lid-closed mode stopped, or the cmux password needs saving again). There's also a separate sound for when the last working session finishes, which starts set to None.
 
 A finished session only makes a sound if its turn took 10 seconds or more, so quick answers you're already looking at stay quiet. Finishing means Claude ended its turn. A permission prompt or a question in the middle of a turn doesn't count.
 
