@@ -302,3 +302,40 @@ public struct UnreadableNotice: Equatable {
         return true
     }
 }
+
+/// Counts cmux reads in a row that didn't fully answer. Panes not read keep
+/// their state, but a cmux that keeps stalling must not hold the Mac awake for
+/// a retry or a limit wait it can't serve: from the third in a row its state
+/// is dropped until it fully answers again.
+///
+/// The read's deadlines run on the wall clock, which keeps going while the Mac
+/// sleeps. A read still going when a nap ended is out of time at the next
+/// wake, though cmux did nothing wrong (2026-11: 172 of 179 stalls came with
+/// the Mac asleep, and three in a row dropped a night's state 3 times). So a
+/// stalled read during which the Mac slept says nothing either way: `awake` is
+/// the read's length by ProcessInfo.systemUptime, which stops in sleep.
+public struct CmuxStalls: Equatable {
+    public static let limit = 3
+    /// How far the two clocks may differ over one read with no sleep in it.
+    public static let sleepSlack: TimeInterval = 2
+
+    public enum Verdict: Equatable {
+        case answered
+        /// The Mac slept during the read: not counted, state kept, nothing to log.
+        case sleptThrough
+        /// `drop`: forget cmux's state; `first`: this is the read that got it there.
+        case stalled(drop: Bool, first: Bool)
+    }
+
+    private var count = 0
+    public init() {}
+
+    public mutating func step(stalled: Bool, wall: TimeInterval, awake: TimeInterval) -> Verdict {
+        guard stalled else { count = 0; return .answered }
+        if wall - awake > Self.sleepSlack { return .sleptThrough }
+        count += 1
+        return .stalled(drop: count >= Self.limit, first: count == Self.limit)
+    }
+
+    public mutating func reset() { count = 0 }
+}

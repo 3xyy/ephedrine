@@ -172,7 +172,7 @@ extension AppController {
     /// continueQueue only.
     struct CmuxScanState {
         var lastLogged = ""                 // last cmux state logged
-        var stalls = 0                      // scans in a row that cmux didn't fully answer
+        var stalls = CmuxStalls()           // scans in a row that cmux didn't fully answer
         var textAtSend: [String: String] = [:]   // pane key → its screen when Ephedrine last typed there
         var stuck: Set<String> = []         // panes whose screen didn't change after typing: no more typing this episode
         var working = CmuxWorkingCheck()    // live-tail answers for "Claude working" (cmuxWorkingConfirmed)
@@ -191,7 +191,7 @@ extension AppController {
             // Not running: nothing can be read or typed there, so drop its
             // state rather than keep a retry or a limit wait alive for it.
             forgetCmuxTabs()
-            cmuxScan.stalls = 0
+            cmuxScan.stalls.reset()
             if !cmuxScan.lastLogged.isEmpty { cmuxScan.lastLogged = ""; logLine("cmux: not running, reading Terminal only") }
             return ([], nothing)
         }
@@ -206,26 +206,33 @@ extension AppController {
             }
             return ([], nothing)
         }
+        // Both clocks, to tell a read cmux stalled on from one a nap cut short (CmuxStalls).
+        let wallStart = Date(), awakeStart = ProcessInfo.processInfo.systemUptime
         let got = cmuxSurfacesSnapshot(cli: cli, password: pw)
         // An unrecognised failure (overloaded, quitting) counts as a stall:
         // state is kept, up to three in a row.
         var failedWhy: String?
         if case .failed(let why)? = got.access { failedWhy = why }
-        if got.stalled || failedWhy != nil {
+        switch cmuxScan.stalls.step(stalled: got.stalled || failedWhy != nil,
+                                    wall: Date().timeIntervalSince(wallStart),
+                                    awake: ProcessInfo.processInfo.systemUptime - awakeStart) {
+        case .answered: break
+        case .sleptThrough:
+            // The Mac slept in the middle: whatever this read got is from
+            // before, so every pane keeps its state and the next scan reads.
+            return ([], nothing)
+        case .stalled(let drop, let first):
             // Panes not read keep their state, but a cmux that keeps stalling
             // must not hold the Mac awake for a retry or wait it can't serve.
-            cmuxScan.stalls += 1
             noteCmux(failedWhy.map { "cmux: not connected: \($0), its panes keep their state" }
                      ?? "cmux: didn't fully answer (\(got.why)), panes not read keep their state")
-            if cmuxScan.stalls >= 3 {
+            if drop {
                 // A cmux that keeps stalling is unreadable until it fully answers
                 // again: no panes from it, so nothing it half-read starts over.
-                if cmuxScan.stalls == 3 { logLine("cmux: 3 scans in a row without a full answer, dropping its retry and limit state") }
+                if first { logLine("cmux: \(CmuxStalls.limit) scans in a row without a full answer, dropping its retry and limit state") }
                 forgetCmuxTabs()
                 return ([], nothing)
             }
-        } else {
-            cmuxScan.stalls = 0
         }
         guard let access = got.access else { return ([], nothing) }
         let panes = got.listed.count

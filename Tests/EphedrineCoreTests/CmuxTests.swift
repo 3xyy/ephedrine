@@ -506,3 +506,43 @@ private let workingAtPrompt = """
     #expect(run(["cmux:b"], 20, ["cmux:b": false]) == false)
     #expect(reads == ["cmux:a", "cmux:b", "cmux:b"])
 }
+
+// ── Stalled reads ──
+
+@Test func threeStalledReadsInARowDropCmuxState() {
+    var s = CmuxStalls()
+    // The Mac was awake the whole read (wall clock and time awake agree): cmux really stalled.
+    #expect(s.step(stalled: true, wall: 10.2, awake: 10.2) == .stalled(drop: false, first: false))
+    #expect(s.step(stalled: true, wall: 10.2, awake: 10.2) == .stalled(drop: false, first: false))
+    #expect(s.step(stalled: true, wall: 10.2, awake: 10.2) == .stalled(drop: true, first: true))
+    // Still stalling: still dropped, but only the third says so in the log.
+    #expect(s.step(stalled: true, wall: 10.2, awake: 10.2) == .stalled(drop: true, first: false))
+    // One full answer starts the count over.
+    #expect(s.step(stalled: false, wall: 0.4, awake: 0.4) == .answered)
+    #expect(s.step(stalled: true, wall: 10.2, awake: 10.2) == .stalled(drop: false, first: false))
+}
+
+@Test func aReadCutShortBySleepIsNotAStall() {
+    // 2026-11-05 to 11-30: 172 of 179 "read budget ran out" lines came with the
+    // Mac asleep. The 10 s budget runs on the wall clock, so a read still going
+    // when a nap ended was out of time at the next wake, and three of those in a
+    // row dropped the retry and limit state of every pane (3 times).
+    var s = CmuxStalls()
+    #expect(s.step(stalled: true, wall: 10.2, awake: 10.2) == .stalled(drop: false, first: false))
+    #expect(s.step(stalled: true, wall: 10.2, awake: 10.2) == .stalled(drop: false, first: false))
+    // A nap ended mid-read: 16 minutes went by, the Mac was awake for 3 s of them.
+    #expect(s.step(stalled: true, wall: 960, awake: 3) == .sleptThrough)
+    #expect(s.step(stalled: true, wall: 960, awake: 3) == .sleptThrough)
+    // It neither counts nor clears what cmux did while the Mac was awake.
+    #expect(s.step(stalled: true, wall: 10.2, awake: 10.2) == .stalled(drop: true, first: true))
+    // Only a stalled read is excused: one that answered still resets the count.
+    #expect(s.step(stalled: false, wall: 960, awake: 3) == .answered)
+    #expect(s.step(stalled: true, wall: 10.2, awake: 10.2) == .stalled(drop: false, first: false))
+}
+
+@Test func theTwoClocksMayDisagreeALittle() {
+    var s = CmuxStalls()
+    // Within the slack it's a real stall; past it the Mac slept.
+    #expect(s.step(stalled: true, wall: 10 + CmuxStalls.sleepSlack, awake: 10) == .stalled(drop: false, first: false))
+    #expect(s.step(stalled: true, wall: 10.1 + CmuxStalls.sleepSlack, awake: 10) == .sleptThrough)
+}
