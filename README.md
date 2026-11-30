@@ -84,6 +84,14 @@ The icon is a coffee cup with Claude's spark as the steam. In Settings you can h
 
 Shortcuts work from any app. ⌃⌥⌘E opens the menu and ⌃⌥⌘L is "I'm leaving" (press it again for "I'm back"). You can also give a shortcut to Stay awake (until you turn it off, or off again), to turning keep-awake for Claude on or off, and to Settings. Change or clear any of them in Settings, Shortcuts. A shortcut needs two of ⌃ ⌥ ⌘ (or an F key on its own) so it never takes a key other apps use, and if another app already has one, Settings says so. No extra permission is needed.
 
+### Sounds
+
+Ephedrine can play a sound when something happens, so you don't have to watch the screen. By default you hear one when a Claude session finishes its turn and is waiting for you, when the Mac is about to sleep, when the battery reaches your limit, when you hit a usage limit or your usage alert, and when something needs you (auto-continue gave up, the Mac got too hot, lid-closed mode stopped, or the cmux password needs saving again). There's also a separate sound for when the last working session finishes, which starts set to None.
+
+A finished session only makes a sound if its turn took 10 seconds or more, so quick answers you're already looking at stay quiet. Finishing means Claude ended its turn. A permission prompt or a question in the middle of a turn doesn't count.
+
+Pick the sound for each one in Settings, Sounds, or set it to None. The list has the sounds that come with macOS plus any you put in the Sounds folder in your Library. Sounds play at your Mac's volume. They stay quiet with the lid shut, and they don't follow Focus or Do Not Disturb, so turn them off with the switch at the top if you need silence.
+
 ## Install
 
 ```sh
@@ -120,6 +128,7 @@ Open the menu from the menu bar icon or with ⌃⌥⌘E. Open Settings with ⌘,
 | Claude Code | Retry after API errors, continue after a usage limit resets, continue after a network outage (tmux), cmux, usage alerts |
 | Away | Apps "I'm leaving" never pauses, and apps it always pauses. Terminals, code editors, browsers, Xcode, Simulator, call apps and password managers are already on the first list |
 | Shortcuts | The keyboard shortcuts: record a new one, clear one, or reset them all |
+| Sounds | The on/off switch for sounds, and which sound plays for what |
 
 The heat setting uses macOS's thermal pressure level (Warm, Hot, Very hot) because apps can't read a temperature in degrees. The pane shows the current level.
 

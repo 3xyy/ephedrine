@@ -32,6 +32,14 @@ public enum SettingsBanners {
                "Ephedrine won't keep the Mac awake for Claude. Stay awake, I'm leaving and lid sessions still work.")
     }
 
+    public static func sounds(on: Bool) -> (headline: String, sentence: String) {
+        on
+            ? ("Sounds are on",
+               "Ephedrine plays the sounds below at your Mac's volume. They stay quiet with the lid shut, and they don't follow Focus or Do Not Disturb.")
+            : ("Sounds are off",
+               "Ephedrine makes no sound. Its notifications still show.")
+    }
+
     /// What happens once Claude finishes. `waitSeconds` is the wait in use
     /// (the display-off time when it follows that). `enabled` is the master
     /// switch: off, nothing here sleeps the Mac.

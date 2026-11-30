@@ -1,0 +1,141 @@
+import Foundation
+
+// Sound effects: which events have one, which Claude session just finished,
+// and whether a sound may play right now. The app plays them itself (NSSound)
+// rather than as notification sounds, so "done" needs no banner.
+
+/// The moments Ephedrine can mark with a sound. Each has its own choice in
+/// Settings › Sounds; "" means none.
+public enum SoundEvent: String, CaseIterable, Sendable {
+    case sessionDone, allDone, sleepSoon, battery, usage, attention
+
+    public var label: String {
+        switch self {
+        case .sessionDone: return "A Claude session finishes"
+        case .allDone: return "Every session has finished"
+        case .sleepSoon: return "About to sleep"
+        case .battery: return "Battery limit"
+        case .usage: return "Usage limit"
+        case .attention: return "Something needs you"
+        }
+    }
+
+    public var detail: String {
+        switch self {
+        case .sessionDone:
+            return "One Claude is done with its turn and waiting for you. Turns shorter than \(Int(SessionWatch.minTurn)) seconds stay quiet."
+        case .allDone:
+            return "The last Claude still working is done. Set to None, it sounds like any other session finishing."
+        case .sleepSoon: return "Comes with the notice that the Mac sleeps in a few seconds."
+        case .battery: return "The battery reached your limit, or Claude is about to be paused to save it."
+        case .usage: return "Your usage passed the alert level, or a session hit its limit."
+        case .attention:
+            return "Auto-continue gave up, the Mac got too hot, lid-closed mode stopped, or the cmux password needs saving again."
+        }
+    }
+
+    /// One of the sounds that come with macOS.
+    public var defaultSound: String {
+        switch self {
+        case .sessionDone: return "Glass"
+        case .allDone: return ""
+        case .sleepSoon: return "Purr"
+        case .battery: return "Submarine"
+        case .usage: return "Funk"
+        case .attention: return "Basso"
+        }
+    }
+}
+
+/// The names to offer, from the file names in the sound folders (macOS's own
+/// and the owner's ~/Library/Sounds): what NSSound(named:) can find.
+public func soundNames(inFolders folders: [[String]]) -> [String] {
+    let kinds: Set = ["aiff", "aif", "wav", "caf", "mp3", "m4a"]
+    var names = Set<String>()
+    for file in folders.joined() where !file.hasPrefix(".") {
+        let url = URL(fileURLWithPath: file)
+        if kinds.contains(url.pathExtension.lowercased()) { names.insert(url.deletingPathExtension().lastPathComponent) }
+    }
+    return names.sorted { ($0.lowercased(), $0) < ($1.lowercased(), $1) }
+}
+
+public enum SessionsFinished: Equatable, Sendable {
+    case one    // a session finished, others are still working
+    case last   // it was the last one working
+}
+
+/// The last session to finish gets the "everything finished" sound when one
+/// is chosen, otherwise the same sound as any other session.
+public func doneEvent(_ finished: SessionsFinished, allDoneSound: String) -> SoundEvent {
+    finished == .last && !allDoneSound.isEmpty ? .allDone : .sessionDone
+}
+
+/// Tells when a Claude Code session has finished its turn, from the hook
+/// markers alone (no hook changes). Stepped once per tick with the sessions
+/// that have a live marker and each one's latest expiry.
+///
+/// A session whose markers are gone *before* they expire was cleared by the
+/// Stop hook: done. Gone at or after the expiry, the lease ran out (Esc fires
+/// no hook, and the app reaps the file): nobody finished anything. A session
+/// seen gone must stay gone for `settle`, since a queued prompt or a background
+/// agent's result puts it straight back to work. Turns under `minTurn` stay
+/// quiet (you asked, it answered, you're looking at it). After a gap between
+/// steps (the Mac slept) nothing that ended in it is announced.
+public struct SessionWatch {
+    public static let minTurn: TimeInterval = 10
+    /// How long a session must stay gone before it counts as finished.
+    public static let settle: TimeInterval = 2
+
+    private struct Turn { var start: Date; var expiry: TimeInterval }
+    private var working: [String: Turn] = [:]
+    private var ended: [String: (start: Date, at: Date)] = [:]   // gone by a hook, not yet confirmed
+    private var lastStep: Date?
+
+    public init() {}
+
+    public mutating func step(live: [String: TimeInterval], now: Date) -> SessionsFinished? {
+        defer { lastStep = now }
+        if let last = lastStep, now.timeIntervalSince(last) > AwaySleep.gap {
+            ended.removeAll()
+            working = working.filter { live[$0.key] != nil }
+        }
+        // Gone on the step before and still gone: finished. Back: the same turn goes on.
+        var finished = 0
+        var resumed: [String: Date] = [:]
+        for (sid, e) in ended {
+            if live[sid] != nil { resumed[sid] = e.start }
+            else if now.timeIntervalSince(e.at) < Self.settle { continue }
+            else if e.at.timeIntervalSince(e.start) >= Self.minTurn { finished += 1 }
+            ended[sid] = nil
+        }
+        for (sid, turn) in working where live[sid] == nil {
+            working[sid] = nil
+            if now.timeIntervalSince1970 < turn.expiry { ended[sid] = (turn.start, now) }
+        }
+        for (sid, expiry) in live {
+            working[sid] = Turn(start: working[sid]?.start ?? resumed[sid] ?? now, expiry: expiry)
+        }
+        guard finished > 0 else { return nil }
+        return live.isEmpty && ended.isEmpty ? .last : .one
+    }
+}
+
+/// Whether an event's sound plays now, and which. Quiet when sounds are off,
+/// the event is set to None, the Mac is only napping, or the lid is shut with
+/// no other display (nobody is there, and the lid-shut hold mutes the speakers
+/// anyway). The same event doesn't sound twice within `repeatGap`: several
+/// sessions can finish in one tick, and two battery notices can come at once.
+public struct SoundGate {
+    public static let repeatGap: TimeInterval = 2
+    private var last: [SoundEvent: Date] = [:]
+
+    public init() {}
+
+    public mutating func sound(for event: SoundEvent, on: Bool, chosen: String, fullyAwake: Bool,
+                               lidShutAlone: Bool, now: Date) -> String? {
+        guard on, !chosen.isEmpty, fullyAwake, !lidShutAlone else { return nil }
+        if let l = last[event], now.timeIntervalSince(l) < Self.repeatGap { return nil }
+        last[event] = now
+        return chosen
+    }
+}

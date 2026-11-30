@@ -69,6 +69,10 @@ public final class AppSettings: ObservableObject {
 
     /// Name of the iPhone hotspot to join when Wi-Fi drops while Ephedrine holds the Mac awake; "" = none. The password lives in the keychain.
     @Published public var hotspotSSID: String { didSet { save(hotspotSSID, "hotspotSSID") } }
+    /// Sound effects (Settings › Sounds): the master switch, and the sound chosen
+    /// per SoundEvent where it isn't the default ("" is None).
+    @Published public var soundsOn: Bool { didSet { save(soundsOn, "soundsOn") } }
+    @Published public var sounds: [String: String] { didSet { save(sounds, "sounds") } }
 
     public init(defaults: UserDefaults) {
         self.defaults = defaults
@@ -117,7 +121,13 @@ public final class AppSettings: ObservableObject {
         tmuxPressEnter = bool("tmuxPressEnter", false)
         outageNudgeSeconds = defaults.object(forKey: "outageNudgeSeconds") as? Double ?? 90
         hotspotSSID = defaults.string(forKey: "hotspotSSID") ?? ""
+        soundsOn = bool("soundsOn", true)
+        sounds = defaults.dictionary(forKey: "sounds") as? [String: String] ?? [:]
     }
+
+    public func sound(for event: SoundEvent) -> String { sounds[event.rawValue] ?? event.defaultSound }
+
+    public func setSound(_ name: String, for event: SoundEvent) { sounds[event.rawValue] = name }
 
     public func addKeepRunning(_ bundleID: String) {
         guard !bundleID.isEmpty, !awayKeepRunning.contains(bundleID) else { return }

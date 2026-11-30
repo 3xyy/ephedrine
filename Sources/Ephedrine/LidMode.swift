@@ -331,8 +331,11 @@ extension AppController {
             // On battery with "Only when plugged in" there's nothing to tell while you're at the Mac.
             let quiet = g == .unplugged && !closed && out.sessionEnded == nil
             // A Mac hovering at the heat threshold with the lid open could flap, so notify at most every 30 min.
-            if !quiet && (closed || Date().timeIntervalSince(lidGuardNotedAt) > 1800) { lidGuardNotedAt = Date(); lidNotify("Lid-closed mode stopped",
-                      "\(why), so Ephedrine turned it off" + (closed ? " and put the Mac to sleep." : ".")) }
+            if !quiet && (closed || Date().timeIntervalSince(lidGuardNotedAt) > 1800) {
+                lidGuardNotedAt = Date()
+                lidNotify("Lid-closed mode stopped", "\(why), so Ephedrine turned it off" + (closed ? " and put the Mac to sleep." : "."))
+                if g != .lowBattery { playSound(.attention) }   // the battery limit has its own notice and sound
+            }
         }
         if out.capReached {
             let h = settings.lidClosedCapHours

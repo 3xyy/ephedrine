@@ -3,7 +3,7 @@ import ServiceManagement
 import EphedrineCore
 
 enum SettingsPane: String, CaseIterable, Identifiable {
-    case now, general, sleep, lid, claude, away, shortcuts, about
+    case now, general, sleep, lid, claude, away, shortcuts, sounds, about
     var id: String { rawValue }
     var title: String {
         switch self {
@@ -14,6 +14,7 @@ enum SettingsPane: String, CaseIterable, Identifiable {
         case .claude: return "Claude Code"
         case .away: return "Away"
         case .shortcuts: return "Shortcuts"
+        case .sounds: return "Sounds"
         case .about: return "About"
         }
     }
@@ -26,6 +27,7 @@ enum SettingsPane: String, CaseIterable, Identifiable {
         case .claude: return "terminal"
         case .away: return "figure.walk"
         case .shortcuts: return "keyboard"
+        case .sounds: return "speaker.wave.2"
         case .about: return "info.circle"
         }
     }
@@ -59,6 +61,7 @@ final class SettingsUI: ObservableObject {
     @Published var cmuxSavedAt: Date?         // when Save last worked, for the 4-second "Saved" label
     @Published var hotspotSavedAt: Date?
     @Published var tmuxTarget = ""            // typed in Claude Code › tmux panes, cleared once added
+    @Published var soundNames: [String] = []  // the sounds on this Mac, listed when the Sounds pane opens
 }
 
 /// Show one of our windows in front, focused, on the Space the owner is looking at.
@@ -166,6 +169,7 @@ struct SettingsView: View {
         case .lid: LidPane(settings: settings, controller: controller, ui: ui, now: now)
         case .away: AwayPane(settings: settings, controller: controller)
         case .shortcuts: ShortcutsPane(settings: settings, controller: controller, now: now)
+        case .sounds: SoundsPane(settings: settings, controller: controller, ui: ui)
         case .about: AboutPane(settings: settings, controller: controller, ui: ui, now: now)
         }
     }

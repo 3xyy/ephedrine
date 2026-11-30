@@ -171,6 +171,9 @@ final class AppController: NSObject, NSApplicationDelegate, NSMenuDelegate, UNUs
     // transient state
     var wasBlocked = false
     var detectorWatch = DetectorWatch()
+    var sessionWatch = SessionWatch()               // which Claude session just finished, for its sound
+    var soundGate = SoundGate()
+    let soundPlayer = SoundPlayer()
     var extraActiveHolding = false                  // a detector is active and still within its hour on battery
     var detectorCap = DetectorBatteryCap()
     var detectorCapLogged = false
@@ -419,7 +422,11 @@ final class AppController: NSObject, NSApplicationDelegate, NSMenuDelegate, UNUs
         }
         let mustStop = batteryStop.stopped || heatStop.stopped   // keep nothing awake: battery at its limit, or critical heat
 
-        let busy = activeSessionCount() > 0
+        let live = liveSessions()
+        let busy = !live.isEmpty
+        if let finished = sessionWatch.step(live: live, now: Date()) {
+            playSound(doneEvent(finished, allDoneSound: settings.sound(for: .allDone)))
+        }
         let manualActive = !mustStop && (manualKeepAwake || keepAwakeUntil != nil)
         let claudeWorkingNow = settings.keepAwakeClaudeWorking && claudeWorkingCached
         let limitWaitNow = settings.autoResumeLimit && limitWaitPending
@@ -715,6 +722,7 @@ final class AppController: NSObject, NSApplicationDelegate, NSMenuDelegate, UNUs
                         + "(\(tab.key.hasPrefix(cmuxKeyPrefix) ? "a cmux pane" : tab.key))."
                     UNUserNotificationCenter.current().add(
                         UNNotificationRequest(identifier: "ka_giveup_\(tab.key)", content: n, trigger: nil))
+                    playSound(.attention)
                 }
             }
             continueStates[tab.key] = st
@@ -760,6 +768,7 @@ final class AppController: NSObject, NSApplicationDelegate, NSMenuDelegate, UNUs
         // Something besides the limit text itself must say this is Claude Code,
         // so a pasted doc or log in a plain shell can't schedule a keystroke.
         guard ep.menuHandled || ep.claudeResumes || claudeUIVisible(tab.text) else { return }
+        playSound(.usage)   // once per limit: every way on from here closes this part of the episode
         guard let reset = parseResetTime(tab.text, now: now) else {
             ep.noted = true
             logLine("usage limit on \(key): no reset time on screen, not waiting"); return
@@ -817,7 +826,7 @@ final class AppController: NSObject, NSApplicationDelegate, NSMenuDelegate, UNUs
 
     func doSleep() {
         armed = false
-        cancelPendingSleep()
+        clearPendingSleep()   // not "cancelled": the log said that right before every sleep that happened
         awake.apply(system: false, display: false)
         releaseLidForSleep()
         logLine("Sleeping the Mac")
@@ -825,7 +834,13 @@ final class AppController: NSObject, NSApplicationDelegate, NSMenuDelegate, UNUs
     }
 
     func cancelPendingSleep() {
-        if pendingSleepAt != nil { logLine("pending sleep cancelled"); pendingSleepAt = nil }
+        if pendingSleepAt != nil { logLine("pending sleep cancelled") }
+        clearPendingSleep()
+    }
+
+    /// The pending sleep is over, cancelled or carried out: take its warning down.
+    func clearPendingSleep() {
+        pendingSleepAt = nil
         UNUserNotificationCenter.current().removeDeliveredNotifications(withIdentifiers: ["ka_presleep"])
     }
 
@@ -845,6 +860,7 @@ final class AppController: NSObject, NSApplicationDelegate, NSMenuDelegate, UNUs
         c.body = "Sleeping in \(Int(preSleepWarning))s. Click “Stay awake” to cancel."
         c.categoryIdentifier = "KA_SLEEP"
         center.add(UNNotificationRequest(identifier: "ka_presleep", content: c, trigger: nil))
+        playSound(.sleepSoon)
         logLine("pre-sleep notification shown")
     }
 
@@ -872,19 +888,26 @@ final class AppController: NSObject, NSApplicationDelegate, NSMenuDelegate, UNUs
 
     /// Sessions with a live marker. hook.sh writes `<sid>` plus one `<sid>~<tool>`
     /// per running tool call, so count distinct session ids.
-    func activeSessionCount() -> Int {
-        guard let items = try? fm.contentsOfDirectory(atPath: stateDir) else { return 0 }
+    func activeSessionCount() -> Int { liveSessions().count }
+
+    /// Each session with a live marker, and when the last of its markers expires
+    /// (SessionWatch tells a marker a hook removed from one whose lease ran out).
+    func liveSessions() -> [String: TimeInterval] {
+        guard let items = try? fm.contentsOfDirectory(atPath: stateDir) else { return [:] }
         let nowEpoch = Date().timeIntervalSince1970
-        var live = Set<Substring>()
+        var live: [String: TimeInterval] = [:]
         for f in items where !f.hasPrefix(".") {
             let path = "\(stateDir)/\(f)"
             let contents = try? String(contentsOfFile: path, encoding: .utf8)
             let mtime = (try? fm.attributesOfItem(atPath: path))?[.modificationDate] as? Date
             if let e = markerExpiry(contents: contents, mtime: mtime, leaseFallback: leaseFallback),
-               nowEpoch < e { live.insert(f.split(separator: "~", maxSplits: 1)[0]) }
+               nowEpoch < e {
+                let sid = String(f.split(separator: "~", maxSplits: 1)[0])
+                live[sid] = max(live[sid] ?? 0, e)
+            }
             else { try? fm.removeItem(atPath: path) }   // also reaps a tool marker whose PostToolUse never came
         }
-        return live.count
+        return live
     }
 
     // MARK: Away mode ("I'm leaving")
@@ -1119,6 +1142,7 @@ final class AppController: NSObject, NSApplicationDelegate, NSMenuDelegate, UNUs
     func batteryNotify(_ t: String, _ b: String, id: String = "ka_battery") {
         let c = UNMutableNotificationContent(); c.title = t; c.body = b
         UNUserNotificationCenter.current().add(UNNotificationRequest(identifier: id, content: c, trigger: nil))
+        playSound(.battery)   // every caller leaves the Mac awake for now; the pause-and-sleep step itself is silent
     }
 
     /// Tell the owner once when the cmux password stops being readable
@@ -1131,6 +1155,7 @@ final class AppController: NSObject, NSApplicationDelegate, NSMenuDelegate, UNUs
         c.title = "Ephedrine can't watch cmux"
         c.body = "It can't read the cmux password you saved (this happens after an update), so it isn't watching your cmux panes or typing “continue” there. Click to open Settings and save it again."
         UNUserNotificationCenter.current().add(UNNotificationRequest(identifier: "ka_cmuxpassword", content: c, trigger: nil))
+        playSound(.attention)
     }
 
     // MARK: Battery pause (BatteryPause)
@@ -1217,6 +1242,7 @@ final class AppController: NSObject, NSApplicationDelegate, NSMenuDelegate, UNUs
     func heatNotify(_ t: String, _ b: String) {
         let c = UNMutableNotificationContent(); c.title = t; c.body = b
         UNUserNotificationCenter.current().add(UNNotificationRequest(identifier: "ka_heat", content: c, trigger: nil))
+        playSound(.attention)
     }
 
     func stayOverNotify() {
@@ -1302,6 +1328,7 @@ final class AppController: NSObject, NSApplicationDelegate, NSMenuDelegate, UNUs
             c.body = String(format: "%@ is at %.0f%%. Resets %@.", l.label, l.percent, clockStr(l.resetsAt))
             UNUserNotificationCenter.current().add(
                 UNNotificationRequest(identifier: "ka_usage_\(l.key)", content: c, trigger: nil))
+            playSound(.usage)
             logLine("usage alert: \(l.label) \(Int(l.percent))%")
         }
     }
@@ -1744,7 +1771,8 @@ final class AppController: NSObject, NSApplicationDelegate, NSMenuDelegate, UNUs
         }
     }
     @objc func resetIdle() {
-        clearMarkers(); wasBlocked = false; armed = false; cancelPendingSleep()
+        clearMarkers(); sessionWatch = SessionWatch()   // cleared by hand: nothing finished
+        wasBlocked = false; armed = false; cancelPendingSleep()
         awake.apply(system: false, display: false)
         logLine("manual reset, markers cleared"); evaluate()
     }
