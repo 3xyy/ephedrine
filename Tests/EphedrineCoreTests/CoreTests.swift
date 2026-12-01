@@ -959,19 +959,38 @@ private func stuck(_ w: inout LidSleepWatch, at t: TimeInterval, closed: Bool = 
     // 2026-10-09: a detector held the Mac awake for 12.6 hours.
     var cap = DetectorBatteryCap()
     let t0 = Date(timeIntervalSince1970: 1_000_000)
-    func allows(_ t: TimeInterval, active: Bool = true, onBattery: Bool = true) -> Bool {
-        cap.allows(active: active, onBattery: onBattery, now: t0 + t)
+    /// Ticks every 3 s (the app's tick) from `from` to `to` and returns the last answer.
+    func run(from: TimeInterval, to: TimeInterval, active: Bool = true, onBattery: Bool = true) -> Bool {
+        var last = false
+        for t in stride(from: from, through: to, by: 3) { last = cap.allows(active: active, onBattery: onBattery, now: t0 + t) }
+        return last
     }
-    #expect(allows(0, onBattery: false))
-    #expect(allows(5 * 3600, onBattery: false))                 // on the charger: no limit
-    #expect(allows(5 * 3600 + 1))                                // unplugged: the hour starts
-    #expect(allows(5 * 3600 + DetectorBatteryCap.limit))
-    #expect(!allows(5 * 3600 + 1 + DetectorBatteryCap.limit))   // an hour on battery: let it sleep
-    #expect(!allows(6 * 3600 + 100, active: false))              // activity stopped
-    #expect(allows(6 * 3600 + 200))                              // new activity: a fresh hour
-    #expect(allows(6 * 3600 + 300, onBattery: false))
-    #expect(allows(6 * 3600 + 301))                              // plugged in and out: a fresh hour
-    #expect(allows(6 * 3600 + 301 + DetectorBatteryCap.limit - 1))
+    #expect(run(from: 0, to: 5 * 3600, onBattery: false))           // on the charger: no limit
+    let unplugged: TimeInterval = 5 * 3600 + 3
+    #expect(run(from: unplugged, to: unplugged + DetectorBatteryCap.limit - 3))   // unplugged: the hour starts
+    #expect(!run(from: unplugged + DetectorBatteryCap.limit, to: unplugged + DetectorBatteryCap.limit + 30))   // an hour on battery: let it sleep
+    let later = unplugged + DetectorBatteryCap.limit + 600
+    #expect(!run(from: later, to: later, active: false))             // activity stopped
+    #expect(run(from: later + 3, to: later + 600))                   // new activity: a fresh hour
+    #expect(run(from: later + 603, to: later + 606, onBattery: false))
+    #expect(run(from: later + 609, to: later + 609 + DetectorBatteryCap.limit - 3))   // plugged in and out: a fresh hour
+}
+
+@Test func timeAsleepDoesNotUseUpADetectorsHour() {
+    // 2026-11-30: the lid shut at 08:53Z and "kept the Mac awake for an hour"
+    // was logged at 10:01Z from a nap. The hour had run on the wall clock while
+    // the Mac slept, so on waking the command got no time at all.
+    var cap = DetectorBatteryCap()
+    let t0 = Date(timeIntervalSince1970: 1_000_000)
+    func run(from: TimeInterval, to: TimeInterval) -> Bool {
+        var last = false
+        for t in stride(from: from, through: to, by: 3) { last = cap.allows(active: true, onBattery: true, now: t0 + t) }
+        return last
+    }
+    #expect(run(from: 0, to: 1800))                                  // half an hour awake
+    let woke: TimeInterval = 1800 + 10 * 3600                        // ten hours asleep
+    #expect(run(from: woke, to: woke + 1794))                        // the other half is still there
+    #expect(!run(from: woke + 1797, to: woke + 1830))                // and then it's used up
 }
 
 // ── Remote Control check-ins ──

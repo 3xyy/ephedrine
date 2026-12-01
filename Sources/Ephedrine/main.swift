@@ -523,7 +523,7 @@ final class AppController: NSObject, NSApplicationDelegate, NSMenuDelegate, UNUs
         // "I'm leaving": sleep once Claude (not a detector) has been done for a
         // minute. It used to hold the Mac awake until you came back, which on
         // 2026-10-09 and 2026-10-13 meant all night on battery.
-        let awayNeeded = !mustStop && (claudeNeeds || manualActive || lidState.session != nil || checkIn.isOpen)
+        let awayNeeded = !mustStop && (claudeNeeds || manualActive || lidState.session != nil || checkIn.isOpen || limitWakeHold)
         awayNeededCached = awayNeeded
         if awaySleep.step(away: awayMode, needed: awayNeeded, fullyAwake: fullyAwake, now: Date()) {
             logLine("I'm leaving: nothing has needed the Mac for a minute, sleeping")
@@ -538,7 +538,9 @@ final class AppController: NSObject, NSApplicationDelegate, NSMenuDelegate, UNUs
         // A one-off lid-closed session is an explicit "don't sleep", like a manual override.
         // Not in a nap: the countdown and its warning there are pointless.
         // The battery pause has its own heads-up and sleep: one notification, not two.
+        // Nor in a wake of a couple of seconds (a notification can make one out of a nap).
         if settings.enabled && armed && !blocked && !manualActive && !awayMode && fullyAwake && lidState.session == nil
+            && awakeLongEnoughToCountDown(sinceFullWake: Date().timeIntervalSince(lastFullWake))
             && batteryPause.headsUpAt == nil && !batteryPause.paused {
             if let t = autoSleepTitle() { title = t }
         } else {
@@ -749,8 +751,8 @@ final class AppController: NSObject, NSApplicationDelegate, NSMenuDelegate, UNUs
         defer { limitEpisodes[key] = ep }
 
         if !ep.menuHandled && menuVisible(tab.text) {
-            ep.menuHandled = true   // one try per episode, never keep typing into a menu
             if let choice = limitMenuChoice(tab.text) {
+                ep.menuHandled = true   // one try per episode, never keep typing into a menu
                 if cmuxScan.stuck.contains(key) {
                     logLine("usage limit on \(key): not picking option \(choice.number), typing there changed nothing before")
                 } else {
@@ -766,9 +768,13 @@ final class AppController: NSObject, NSApplicationDelegate, NSMenuDelegate, UNUs
                                 + (ep.claudeResumes ? "Claude Code continues by itself at reset" : "wait for reset"))
                     }
                 }
-            } else {
+            } else if !ep.otherMenuNoted {
+                // Some other menu (/model, a permission prompt) is open over a limit
+                // still on screen. It isn't the limit menu, so it doesn't use up the
+                // one try: the limit menu may still come.
+                ep.otherMenuNoted = true
                 let labels = menuOptions(tab.text).map { "\($0.number). \($0.label)" }.joined(separator: " | ")
-                logLine("usage limit on \(key): no wait option in menu, left it alone [\(labels)]")
+                logLine("usage limit on \(key): a menu is open that isn't the limit menu, left it alone [\(labels)]")
             }
         }
         if claudeAutoResumeVisible(tab.text) { ep.claudeResumes = true }
@@ -965,7 +971,8 @@ final class AppController: NSObject, NSApplicationDelegate, NSMenuDelegate, UNUs
         let now = Date()
         defer { lastAwayCheck = now }
         if awayEndsOnWake(sinceLastCheck: now.timeIntervalSince(lastAwayCheck),
-                          fullyAwake: systemFullyAwake(fallback: !systemSleeping), lidClosed: lidClosedNow()) {
+                          fullyAwake: systemFullyAwake(fallback: !systemSleeping), lidClosed: lidClosedNow(),
+                          ownWake: limitWake.asking || limitWake.holding) {
             lastAwayReturnByInput = now
             exitAway("woke up with the lid open")
             return

@@ -33,6 +33,13 @@ public func limitResumeStep(sinceDue: TimeInterval, fullyAwake: Bool, wokenForIt
     return atPlainPrompt ? .type : .notAtPrompt
 }
 
+/// The sleep countdown and its "Sleeping in 10s" notice wait until the Mac has
+/// been fully awake this long. A notification can wake a napping Mac fully for
+/// a couple of seconds, which is no time to announce a sleep in.
+public let wakeSettle: TimeInterval = 15
+
+public func awakeLongEnoughToCountDown(sinceFullWake: TimeInterval) -> Bool { sinceFullWake >= wakeSettle }
+
 /// The earliest resume time that has come, among those not handled yet.
 public func limitResumeDue(_ unhandled: [Date], now: Date) -> Date? {
     unhandled.filter { $0 <= now }.min()
@@ -47,8 +54,9 @@ public enum LimitWakeEvent: Equatable, Sendable {
 
 public struct LimitWakeInputs {
     public var due: Date?           // limitResumeDue: a resume time that has come and isn't handled
-    /// Keep-awake and the setting are on, the lid is open, "I'm leaving" is off, and
-    /// nothing says stop (the battery limit, a heat stop, Claude paused for the battery).
+    /// Keep-awake and the setting are on, the lid is open, and nothing says stop
+    /// (the battery limit, a heat stop, Claude paused for the battery). "I'm
+    /// leaving" doesn't stop it: the apps stay paused and the screen goes back off.
     public var allowed: Bool
     public var fullyAwake: Bool     // systemFullyAwake: false in a nap
     public var sleepStarting: Bool  // macOS announced a sleep in the last minute

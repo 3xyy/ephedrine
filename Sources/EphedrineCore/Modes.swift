@@ -224,6 +224,6 @@ public struct AwaySleep {
 /// "I'm leaving" ends when the Mac wakes up with the lid open: you opened it or
 /// pressed a key. `sinceLastCheck` over AwaySleep.gap means it was asleep. A
 /// wake with the lid shut is a nap or a Remote Control check-in, not you.
-public func awayEndsOnWake(sinceLastCheck: TimeInterval, fullyAwake: Bool, lidClosed: Bool) -> Bool {
-    sinceLastCheck > AwaySleep.gap && fullyAwake && !lidClosed
+public func awayEndsOnWake(sinceLastCheck: TimeInterval, fullyAwake: Bool, lidClosed: Bool, ownWake: Bool = false) -> Bool {
+    sinceLastCheck > AwaySleep.gap && fullyAwake && !lidClosed && !ownWake
 }

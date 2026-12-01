@@ -13,6 +13,7 @@ struct AutoContinueState {
 /// leaves the screen.
 struct LimitEpisode {
     var menuHandled = false     // answered (or deliberately skipped) Claude Code's limit menu
+    var otherMenuNoted = false  // logged that another menu (not the limit one) was open
     var claudeResumes = false   // Claude Code continues by itself at reset, so type nothing
     var resumeAt: Date?         // reset + 1 min; set only when within limitWaitCap
     var noted = false           // logged why we're not waiting

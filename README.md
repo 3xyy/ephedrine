@@ -59,7 +59,7 @@ Optional. Close the lid and Claude keeps going. A minute after it finishes, the 
 Optional, for Terminal.app and cmux.
 
 - Types `continue` when a session stops on an API error. If the network is down it waits for it to come back, then types it within seconds.
-- Waits out a usage limit that resets within 6 hours and resumes after it. On battery it only stays awake for the last hour with the lid open, but if you close the lid while you're at the Mac it holds the wait until the reset. If the Mac falls asleep before that with the lid open, Ephedrine tries to wake it at its first nap after the reset (a sleeping Mac stirs every few minutes) and then types `continue`. It doesn't do that while "I'm leaving" is on, at the battery limit, or with the lid shut, and the log says so when a wait is lost.
+- Waits out a usage limit that resets within 6 hours and resumes after it. On battery it only stays awake for the last hour with the lid open, but if you close the lid while you're at the Mac it holds the wait until the reset. If the Mac falls asleep before that with the lid open, Ephedrine tries to wake it at its first nap after the reset (a sleeping Mac stirs every few minutes) and then types `continue`. With "I'm leaving" on it does the same, keeping your apps paused and the screen off. It doesn't try at the battery limit or with the lid shut, and the log says so when a wait is lost.
 - Notices Claude working on screen when no hook fires.
 - cmux needs one extra step, described in the [cmux](#cmux) section. If Ephedrine can't read the cmux password you saved (an update can lock it out), it tells you once.
 

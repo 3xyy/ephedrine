@@ -130,3 +130,26 @@ private func inputs(due: TimeInterval? = -600, allowed: Bool = true, fullyAwake:
     #expect(limitResumeDue([t0 + 1], now: t0) == nil)
     #expect(limitResumeDue([], now: t0) == nil)
 }
+
+// ── The sleep countdown right after a wake ──
+
+@Test func noSleepCountdownInAMomentaryWake() {
+    // 2026-11-28 22:19:50Z: a notification woke the napping Mac fully for 2 s
+    // (pmset: "DarkWake to FullWake ... due to Notification"), and in those 2 s
+    // Ephedrine showed "Sleeping in 10s", then took it back.
+    #expect(!awakeLongEnoughToCountDown(sinceFullWake: 0))
+    #expect(!awakeLongEnoughToCountDown(sinceFullWake: 3))
+    #expect(!awakeLongEnoughToCountDown(sinceFullWake: wakeSettle - 0.1))
+    #expect(awakeLongEnoughToCountDown(sinceFullWake: wakeSettle))
+    #expect(awakeLongEnoughToCountDown(sinceFullWake: 3600))
+}
+
+// ── "I'm leaving" and Ephedrine's own wake ──
+
+@Test func ephedrinesOwnWakeDoesNotEndAwayMode() {
+    // A full wake with the lid open normally means the owner is back.
+    #expect(awayEndsOnWake(sinceLastCheck: 600, fullyAwake: true, lidClosed: false))
+    // Not when Ephedrine made that wake itself, for a usage-limit resume:
+    // nobody is there, and the paused apps (music) must stay paused.
+    #expect(!awayEndsOnWake(sinceLastCheck: 600, fullyAwake: true, lidClosed: false, ownWake: true))
+}

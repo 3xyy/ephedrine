@@ -12,7 +12,7 @@ extension AppController {
         let lidShut = lidClosedNow()
         let paused = !claudePausedProcesses.isEmpty
         // With the main switch off Ephedrine holds nothing awake, so it wakes nothing either.
-        let allowed = settings.enabled && settings.autoResumeLimit && !lidShut && !awayMode && !mustStop && !paused
+        let allowed = settings.enabled && settings.autoResumeLimit && !lidShut && !mustStop && !paused
         let event = limitWake.step(LimitWakeInputs(due: due, allowed: allowed, fullyAwake: fullyAwake,
                                                    sleepStarting: now.timeIntervalSince(lastWillSleep) < 60, now: now))
         switch event {
@@ -22,6 +22,9 @@ extension AppController {
             declareLimitWake()
         case .fullyAwake(let after)?:
             logLine("usage limit: fully awake after \(Int(after))s, staying awake up to \(Int(LimitWake.hold / 60)) minutes so continue can be typed")
+            // The wake request lit the screen. With "I'm leaving" on nobody is there:
+            // the apps stay paused (awayCheck knows this wake is ours) and the screen goes back off.
+            if awayMode { sleepDisplayNow() }
         case .gaveUp?:
             releaseLimitWake()
             logLine(allowed ? "usage limit: the Mac didn't wake fully (still napping after \(Int(LimitWake.fullWakeTimeout))s), trying again at a later nap"
@@ -35,7 +38,7 @@ extension AppController {
         // Say once why a due resume isn't getting a wake: the wait is lost until the owner is back.
         if let due, settings.enabled, settings.autoResumeLimit, !fullyAwake, !allowed, limitWakeSkipNoted != due {
             limitWakeSkipNoted = due
-            let why = lidShut ? "the lid is shut" : awayMode ? "I'm leaving is on" : paused ? "Claude is paused for the battery"
+            let why = lidShut ? "the lid is shut" : paused ? "Claude is paused for the battery"
                 : "the battery is at its limit or the Mac is too hot"
             logLine("usage limit: the reset passed while the Mac slept, and it isn't being woken for it (\(why))")
         }
