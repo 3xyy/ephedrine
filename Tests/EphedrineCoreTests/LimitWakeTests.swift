@@ -153,3 +153,26 @@ private func inputs(due: TimeInterval? = -600, allowed: Bool = true, fullyAwake:
     // nobody is there, and the paused apps (music) must stay paused.
     #expect(!awayEndsOnWake(sinceLastCheck: 600, fullyAwake: true, lidClosed: false, ownWake: true))
 }
+
+// ── A menu open over a usage limit ──
+
+private let limitScreen = """
+⏺ You've hit your session limit · resets 3:20pm (America/Los_Angeles)
+
+"""
+
+@Test func theLimitMenuIsAnsweredOnce() {
+    let menu = limitScreen + " What do you want to do?\n ❯ 1. Stop and wait for limit to reset\n   2. Upgrade your plan\n"
+    #expect(limitMenuStep(menu, handled: false, otherNoted: false) == .pick(.waitForReset("1")))
+    #expect(limitMenuStep(menu, handled: true, otherNoted: false) == .nothing)
+}
+
+@Test func anotherMenuOverALimitIsNotTheLimitMenu() {
+    // 2026-11-13: /model opened over a limit still on screen was logged as the
+    // limit menu and used up the one try at it.
+    let model = limitScreen + " Select model\n ❯ 1. Default (recommended)  Fable 5.2\n   2. Opus 5.5\n   3. Sonnet 5.5\n"
+    #expect(limitMenuStep(model, handled: false, otherNoted: false) == .noteOther)
+    // Said once; and the limit menu can still be answered afterwards.
+    #expect(limitMenuStep(model, handled: false, otherNoted: true) == .nothing)
+    #expect(limitMenuStep(limitScreen, handled: false, otherNoted: false) == .nothing)   // no menu at all
+}

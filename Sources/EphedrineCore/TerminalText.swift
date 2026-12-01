@@ -188,6 +188,22 @@ public func limitMenuChoice(_ text: String) -> LimitChoice? {
     return nil
 }
 
+/// What to do about a menu open on a screen that shows a usage limit.
+public enum LimitMenuStep: Equatable {
+    case pick(LimitChoice)   // the limit menu: answer it (one try per limit)
+    case noteOther           // some other menu (/model, a permission prompt): log it once, leave it alone
+    case nothing
+}
+
+/// `handled`: the limit menu was already answered or deliberately skipped.
+/// `otherNoted`: another menu was already logged for this limit. Another menu
+/// doesn't use up the one try: the limit menu may still come.
+public func limitMenuStep(_ text: String, handled: Bool, otherNoted: Bool) -> LimitMenuStep {
+    guard !handled, menuVisible(text) else { return .nothing }
+    if let choice = limitMenuChoice(text) { return .pick(choice) }
+    return otherNoted ? .nothing : .noteOther
+}
+
 /// Parse the LAST reset time in the tail ("resets 3:20am (America/Los_Angeles)",
 /// "resets 3am", "continuing automatically at 3am") into the next such moment
 /// after `now`. Dates further out ("resets Oct 5, 12am") deliberately don't

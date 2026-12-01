@@ -401,22 +401,17 @@ public func limitWaitHoldsLid(resumeAts: [Date], now: Date, onBattery: Bool, lid
 /// charger coming and going starts the hour over.
 public struct DetectorBatteryCap {
     public static let limit: TimeInterval = 3600
-    private var used: TimeInterval = 0   // time awake with the detector active, on battery
-    private var last: Date?
+    private var since: TimeInterval?
     public init() {}
 
-    /// Call every tick while a detector could hold the Mac. Only time awake
-    /// counts: a gap between calls (the Mac slept, or Claude was holding it
-    /// anyway) uses none of the hour. On 2026-11-30 the hour ran out on the
-    /// wall clock with the lid shut, leaving the command no time after the wake.
-    public mutating func allows(active: Bool, onBattery: Bool, now: Date) -> Bool {
-        guard active, onBattery else { used = 0; last = nil; return active }
-        if let l = last {
-            let dt = now.timeIntervalSince(l)
-            if dt > 0, dt <= AwaySleep.gap { used += dt }
-        }
-        last = now
-        return used < Self.limit
+    /// `uptime` is ProcessInfo.systemUptime, which stops while the Mac sleeps:
+    /// the hour is an hour awake. On the wall clock it ran out with the lid
+    /// shut (2026-11-30), leaving the command no time after the wake.
+    public mutating func allows(active: Bool, onBattery: Bool, uptime: TimeInterval) -> Bool {
+        guard active, onBattery else { since = nil; return active }
+        let s = since ?? uptime
+        since = s
+        return uptime - s < Self.limit
     }
 }
 

@@ -447,7 +447,7 @@ final class AppController: NSObject, NSApplicationDelegate, NSMenuDelegate, UNUs
             // seen for one nap flipped "work finished" and the countdown.
             detectorsPending = detectorWatch.waiting(wasBlocked: wasBlocked, fullyAwake: fullyAwake, now: Date())
             let found = detectorWatch.label != nil
-            extraActive = detectorCap.allows(active: found, onBattery: !onACPower(), now: Date())
+            extraActive = detectorCap.allows(active: found, onBattery: !onACPower(), uptime: ProcessInfo.processInfo.systemUptime)
             if found && !extraActive && !detectorCapLogged {
                 detectorCapLogged = true
                 logLine("on battery: \(extraActiveLabel ?? "a background task") kept the Mac awake for an hour, letting it sleep")
@@ -470,7 +470,7 @@ final class AppController: NSObject, NSApplicationDelegate, NSMenuDelegate, UNUs
             }
         } else {
             detectorWatch.hold()
-            _ = detectorCap.allows(active: false, onBattery: false, now: Date())   // a fresh hour next time
+            _ = detectorCap.allows(active: false, onBattery: false, uptime: ProcessInfo.processInfo.systemUptime)   // a fresh hour next time
         }
         extraActiveLabel = detectorWatch.label
         extraActiveHolding = extraActive
@@ -750,8 +750,14 @@ final class AppController: NSObject, NSApplicationDelegate, NSMenuDelegate, UNUs
         var ep = limitEpisodes[key] ?? LimitEpisode()
         defer { limitEpisodes[key] = ep }
 
-        if !ep.menuHandled && menuVisible(tab.text) {
-            if let choice = limitMenuChoice(tab.text) {
+        switch limitMenuStep(tab.text, handled: ep.menuHandled, otherNoted: ep.otherMenuNoted) {
+        case .nothing: break
+        case .noteOther:
+            ep.otherMenuNoted = true
+            let labels = menuOptions(tab.text).map { "\($0.number). \($0.label)" }.joined(separator: " | ")
+            logLine("usage limit on \(key): a menu is open that isn't the limit menu, left it alone [\(labels)]")
+        case .pick(let choice):
+            do {
                 ep.menuHandled = true   // one try per episode, never keep typing into a menu
                 if cmuxScan.stuck.contains(key) {
                     logLine("usage limit on \(key): not picking option \(choice.number), typing there changed nothing before")
@@ -768,13 +774,6 @@ final class AppController: NSObject, NSApplicationDelegate, NSMenuDelegate, UNUs
                                 + (ep.claudeResumes ? "Claude Code continues by itself at reset" : "wait for reset"))
                     }
                 }
-            } else if !ep.otherMenuNoted {
-                // Some other menu (/model, a permission prompt) is open over a limit
-                // still on screen. It isn't the limit menu, so it doesn't use up the
-                // one try: the limit menu may still come.
-                ep.otherMenuNoted = true
-                let labels = menuOptions(tab.text).map { "\($0.number). \($0.label)" }.joined(separator: " | ")
-                logLine("usage limit on \(key): a menu is open that isn't the limit menu, left it alone [\(labels)]")
             }
         }
         if claudeAutoResumeVisible(tab.text) { ep.claudeResumes = true }
