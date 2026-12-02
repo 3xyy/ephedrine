@@ -38,9 +38,12 @@ extension AppController {
             DispatchQueue.main.async { [weak self] in self?.playSound(event) }
             return
         }
+        // Quiet hours, and "I'm leaving": you've said you're not there.
+        let quiet = awayMode || (settings.soundsQuietOn
+            && inQuietHours(minuteOfDay: minuteOfDay(Date()), from: settings.soundsQuietFrom, to: settings.soundsQuietTo))
         guard let name = soundGate.sound(for: event, on: settings.soundsOn, chosen: settings.sound(for: event),
                                          fullyAwake: fullyAwake, lidShutAlone: lidClosedNow() && !externalDisplayActive(),
-                                         now: Date()) else { return }
+                                         quiet: quiet, now: Date()) else { return }
         let played = soundPlayer.play(name)
         logLine("sound: \(name) (\(event.rawValue))" + (played ? "" : ", but it couldn't be played"))
     }
@@ -58,7 +61,7 @@ struct SoundsPane: View {
     @ObservedObject var ui: SettingsUI
 
     var body: some View {
-        let banner = SettingsBanners.sounds(on: settings.soundsOn)
+        let banner = SettingsBanners.sounds(on: settings.soundsOn, quietHours: settings.soundsQuietOn)
         VStack(alignment: .leading, spacing: 16) {
             SettingsBanner(symbol: SettingsPane.sounds.symbol, headline: banner.headline, sentence: banner.sentence)
             SettingsCard(symbol: "speaker.wave.2", title: "Sounds") {
@@ -66,6 +69,24 @@ struct SoundsPane: View {
                     Toggle("Play sounds", isOn: $settings.soundsOn).toggleStyle(ClayToggleStyle())
                 }
             }
+            SettingsCard(symbol: "moon", title: "Quiet hours") {
+                SettingsRow("No sounds during these hours",
+                            subtitle: "For the hours you're asleep. Sounds are also quiet whenever “I'm leaving” is on or the lid is shut. The play buttons below always work.") {
+                    Toggle("No sounds during these hours", isOn: $settings.soundsQuietOn).toggleStyle(ClayToggleStyle())
+                }
+                SettingsRow("From") {
+                    DatePicker("From", selection: minutes($settings.soundsQuietFrom), displayedComponents: .hourAndMinute)
+                        .labelsHidden()
+                }
+                .disabled(!settings.soundsQuietOn)
+                SettingsRow("Until", subtitle: settings.soundsQuietFrom == settings.soundsQuietTo ? "The same time as From means no quiet hours." : nil,
+                            warning: true) {
+                    DatePicker("Until", selection: minutes($settings.soundsQuietTo), displayedComponents: .hourAndMinute)
+                        .labelsHidden()
+                }
+                .disabled(!settings.soundsQuietOn)
+            }
+            .disabled(!settings.soundsOn)
             SettingsCard(symbol: "music.note.list", title: "Which sound for what") {
                 ForEach(SoundEvent.allCases, id: \.self) { event in
                     let chosen = settings.sound(for: event)
@@ -93,5 +114,11 @@ struct SoundsPane: View {
             }
         }
         .onAppear { ui.soundNames = installedSoundNames() }
+    }
+
+    /// A time of day for the picker, kept as minutes since midnight.
+    private func minutes(_ m: Binding<Int>) -> Binding<Date> {
+        Binding(get: { Calendar.current.date(bySettingHour: m.wrappedValue / 60, minute: m.wrappedValue % 60, second: 0, of: Date()) ?? Date() },
+                set: { m.wrappedValue = minuteOfDay($0) })
     }
 }

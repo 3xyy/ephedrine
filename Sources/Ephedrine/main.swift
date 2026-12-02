@@ -262,6 +262,7 @@ final class AppController: NSObject, NSApplicationDelegate, NSMenuDelegate, UNUs
         lidSetupOK = lidSetupInstalled()
         refreshLidRuleStamp()
         updateCheckInActivity()
+        applyKeepPasswords(changed: false)
 
         let menu = NSMenu()
         menu.delegate = self
@@ -1836,6 +1837,9 @@ final class AppController: NSObject, NSApplicationDelegate, NSMenuDelegate, UNUs
             logLine("browser throttle warning \(settings.browserThrottleWarning ? "on" : "off")")
         case "appNapOffForAgents":
             if settings.appNapOffForAgents { applyAppNapOverride() } else { restoreAppNapOverride() }
+        case "keepPasswordsAcrossUpdates":
+            applyKeepPasswords(changed: true)
+            return
         case "lidRemoteCheckIn":
             updateCheckInActivity()
             logLine("Remote Control check-ins \(settings.lidRemoteCheckIn ? "on" : "off")")
@@ -1907,6 +1911,30 @@ if CommandLine.arguments.contains("--restore-app-nap") {
     restoreAppNapOverride()
     flushLog()
     exit(0)
+}
+
+// Tries the copy that survives updates on a throwaway item: store, read back, remove.
+// Says whether this Mac's security tool does what "Keep saved passwords across updates" needs.
+if CommandLine.arguments.contains("--check-shared-keychain") {
+    let service = "ephedrine-selfcheck", account = "check \(getpid())", secret = "p w\"x\\y'z ü \(UUID().uuidString)"
+    var stored = false, readBack = false, gone = false
+    // On a background thread, as in the app: on the main thread a read only gives the
+    // last answer. (queue.sync would run this block right here on the main thread.)
+    let finished = DispatchSemaphore(value: 0)
+    SharedKeychain.queue.async {
+        defer { finished.signal() }
+        SharedKeychain.enabled = true
+        stored = SharedKeychain.save(service: service, account: account, secret: secret)
+        SharedKeychain.enabled = true   // forget the answer save() kept, so the read below asks the tool
+        readBack = SharedKeychain.read(service: service, account: account) == secret
+        SharedKeychain.delete(service: service, account: account)
+        SharedKeychain.enabled = true
+        gone = SharedKeychain.read(service: service, account: account) == nil
+    }
+    finished.wait()
+    print("stored: \(stored), read back the same: \(readBack), removed: \(gone)")
+    print(stored && readBack && gone ? "PASS" : "FAIL")
+    exit(stored && readBack && gone ? 0 : 1)
 }
 
 let app = NSApplication.shared

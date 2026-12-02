@@ -73,6 +73,12 @@ public final class AppSettings: ObservableObject {
     /// per SoundEvent where it isn't the default ("" is None).
     @Published public var soundsOn: Bool { didSet { save(soundsOn, "soundsOn") } }
     @Published public var sounds: [String: String] { didSet { save(sounds, "sounds") } }
+    /// Quiet hours for the sounds, as minutes since midnight on the local clock.
+    @Published public var soundsQuietOn: Bool { didSet { save(soundsQuietOn, "soundsQuietOn") } }
+    @Published public var soundsQuietFrom: Int { didSet { save(soundsQuietFrom, "soundsQuietFrom") } }
+    @Published public var soundsQuietTo: Int { didSet { save(soundsQuietTo, "soundsQuietTo") } }
+    /// Keep a second copy of saved passwords that survives updates (SharedSecret).
+    @Published public var keepPasswordsAcrossUpdates: Bool { didSet { save(keepPasswordsAcrossUpdates, "keepPasswordsAcrossUpdates") } }
 
     public init(defaults: UserDefaults) {
         self.defaults = defaults
@@ -123,6 +129,14 @@ public final class AppSettings: ObservableObject {
         hotspotSSID = defaults.string(forKey: "hotspotSSID") ?? ""
         soundsOn = bool("soundsOn", true)
         sounds = defaults.dictionary(forKey: "sounds") as? [String: String] ?? [:]
+        func minute(_ k: String, _ d: Int) -> Int {
+            guard let m = defaults.object(forKey: k) as? Int, (0..<24 * 60).contains(m) else { return d }
+            return m
+        }
+        soundsQuietOn = bool("soundsQuietOn", false)
+        soundsQuietFrom = minute("soundsQuietFrom", 23 * 60)
+        soundsQuietTo = minute("soundsQuietTo", 8 * 60)
+        keepPasswordsAcrossUpdates = bool("keepPasswordsAcrossUpdates", false)
     }
 
     public func sound(for event: SoundEvent) -> String { sounds[event.rawValue] ?? event.defaultSound }

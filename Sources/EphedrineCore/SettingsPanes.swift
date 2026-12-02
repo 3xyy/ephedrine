@@ -32,10 +32,11 @@ public enum SettingsBanners {
                "Ephedrine won't keep the Mac awake for Claude. Stay awake, I'm leaving and lid sessions still work.")
     }
 
-    public static func sounds(on: Bool) -> (headline: String, sentence: String) {
+    public static func sounds(on: Bool, quietHours: Bool = false) -> (headline: String, sentence: String) {
         on
             ? ("Sounds are on",
-               "Ephedrine plays the sounds below at your Mac's volume. They stay quiet with the lid shut, and they don't follow Focus or Do Not Disturb.")
+               "Ephedrine plays the sounds below at your Mac's volume. They stay quiet with the lid shut, while “I'm leaving” is on"
+               + (quietHours ? ", and during your quiet hours" : "") + ". They don't follow Focus or Do Not Disturb.")
             : ("Sounds are off",
                "Ephedrine makes no sound. Its notifications still show.")
     }

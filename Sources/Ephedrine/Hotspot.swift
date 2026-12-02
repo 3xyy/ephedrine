@@ -21,7 +21,7 @@ enum HotspotKeychain {
     /// Never shows a dialog. errSecItemNotFound (or an empty value) is `missing`;
     /// an item macOS would ask about, or any other failure, is `unreadable`.
     static func read(ssid: String) -> (String?, HotspotPasswordState) {
-        switch Keychain.read(service: service, account: ssid) {
+        switch Keychain.readKept(service: service, account: ssid) {
         case .missing: return (nil, .missing)
         case .unreadable: return (nil, .unreadable)
         case .found(let pw): return pw.isEmpty ? (nil, .missing) : (pw, .ok)
@@ -150,9 +150,13 @@ extension AppController {
                 return "Couldn't save the password (OSStatus \(s))"
             }
             logLine("hotspot \(ssid) saved")
+            keepSharedCopy(service: HotspotKeychain.service, account: ssid, secret: pw, what: "hotspot password")
             hotspotPassword = .ok   // the line under the field follows at once
         }
-        if !old.isEmpty && old != ssid { _ = HotspotKeychain.delete(ssid: old) }
+        if !old.isEmpty && old != ssid {
+            _ = HotspotKeychain.delete(ssid: old)
+            keepSharedCopy(service: HotspotKeychain.service, account: old, secret: "", what: "hotspot password")
+        }
         settings.hotspotSSID = ssid
         location.request()
         refreshHotspot()
@@ -166,6 +170,7 @@ extension AppController {
             let s = HotspotKeychain.delete(ssid: old)
             guard s == errSecSuccess else { logLine("couldn't remove the hotspot password (OSStatus \(s))"); return }
             logLine("hotspot removed")
+            keepSharedCopy(service: HotspotKeychain.service, account: old, secret: "", what: "hotspot password")
         }
         settings.hotspotSSID = ""
         hotspotPassword = .ok

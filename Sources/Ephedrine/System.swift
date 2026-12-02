@@ -77,14 +77,16 @@ struct ProcRun { let status: Int32; let out: String; let err: String; let timedO
 /// second or two to stop it). stdin is empty; both pipes drain while it runs.
 /// `tweakEnv` edits a copy of this app's environment. status is -2 on a timeout.
 func runProcess(_ path: String, _ args: [String], tweakEnv: (inout [String: String]) -> Void = { _ in },
-                timeout: TimeInterval) -> ProcRun {
+                input: Data? = nil, timeout: TimeInterval) -> ProcRun {
     let p = Process()
     p.executableURL = URL(fileURLWithPath: path)
     p.arguments = args
     var env = ProcessInfo.processInfo.environment
     tweakEnv(&env)
     p.environment = env
-    p.standardInput = FileHandle.nullDevice
+    // `input` is what the program reads (a secret that must not be an argument); otherwise nothing.
+    let inPipe = input == nil ? nil : Pipe()
+    p.standardInput = inPipe ?? FileHandle.nullDevice
     let outPipe = Pipe(), errPipe = Pipe()
     p.standardOutput = outPipe
     p.standardError = errPipe
@@ -92,6 +94,11 @@ func runProcess(_ path: String, _ args: [String], tweakEnv: (inout [String: Stri
     p.terminationHandler = { _ in exited.signal() }
     do { try p.run() } catch {
         return ProcRun(status: -1, out: "", err: "\(error)", timedOut: false, launchFailed: true)
+    }
+    if let input, let inPipe {
+        // A short line: it fits the pipe's buffer, so this can't block on a program that isn't reading.
+        try? inPipe.fileHandleForWriting.write(contentsOf: input)
+        try? inPipe.fileHandleForWriting.close()
     }
     let lock = NSLock()
     var outData = Data(), errData = Data()

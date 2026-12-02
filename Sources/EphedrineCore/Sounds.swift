@@ -120,10 +120,22 @@ public struct SessionWatch {
     }
 }
 
+/// Inside the quiet hours? Minutes since midnight on the local clock. `from`
+/// later than `to` runs across midnight; the same time twice is no quiet time.
+public func inQuietHours(minuteOfDay: Int, from: Int, to: Int) -> Bool {
+    guard from != to else { return false }
+    return from < to ? (minuteOfDay >= from && minuteOfDay < to) : (minuteOfDay >= from || minuteOfDay < to)
+}
+
+public func minuteOfDay(_ date: Date, calendar: Calendar = .current) -> Int {
+    let c = calendar.dateComponents([.hour, .minute], from: date)
+    return (c.hour ?? 0) * 60 + (c.minute ?? 0)
+}
+
 /// Whether an event's sound plays now, and which. Quiet when sounds are off,
-/// the event is set to None, the Mac is only napping, or the lid is shut with
+/// the event is set to None, the Mac is only napping, the lid is shut with
 /// no other display (nobody is there, and the lid-shut hold mutes the speakers
-/// anyway). The same event doesn't sound twice within `repeatGap`: several
+/// anyway), or `quiet`: it's inside the quiet hours, or "I'm leaving" is on. The same event doesn't sound twice within `repeatGap`: several
 /// sessions can finish in one tick, and two battery notices can come at once.
 public struct SoundGate {
     public static let repeatGap: TimeInterval = 2
@@ -132,8 +144,8 @@ public struct SoundGate {
     public init() {}
 
     public mutating func sound(for event: SoundEvent, on: Bool, chosen: String, fullyAwake: Bool,
-                               lidShutAlone: Bool, now: Date) -> String? {
-        guard on, !chosen.isEmpty, fullyAwake, !lidShutAlone else { return nil }
+                               lidShutAlone: Bool, quiet: Bool, now: Date) -> String? {
+        guard on, !chosen.isEmpty, fullyAwake, !lidShutAlone, !quiet else { return nil }
         if let l = last[event], now.timeIntervalSince(l) < Self.repeatGap { return nil }
         last[event] = now
         return chosen

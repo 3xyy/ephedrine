@@ -137,8 +137,17 @@ private func run(_ w: inout SessionWatch, _ live: [String: TimeInterval], from: 
 // ── Whether it plays ──
 
 private func ask(_ g: inout SoundGate, _ e: SoundEvent = .sessionDone, on: Bool = true, chosen: String = "Glass",
-                 fullyAwake: Bool = true, lidShutAlone: Bool = false, at t: TimeInterval = 0) -> String? {
-    g.sound(for: e, on: on, chosen: chosen, fullyAwake: fullyAwake, lidShutAlone: lidShutAlone, now: t0 + t)
+                 fullyAwake: Bool = true, lidShutAlone: Bool = false, quiet: Bool = false, at t: TimeInterval = 0) -> String? {
+    g.sound(for: e, on: on, chosen: chosen, fullyAwake: fullyAwake, lidShutAlone: lidShutAlone, quiet: quiet, now: t0 + t)
+}
+
+@Test func noSoundInQuietHoursOrWhileAway() {
+    // The app passes quiet = inside the quiet hours, or "I'm leaving" is on.
+    var g = SoundGate()
+    #expect(ask(&g, quiet: true) == nil)
+    #expect(ask(&g, .battery, chosen: "Submarine", quiet: true) == nil)
+    // And like any refusal it doesn't count as having played.
+    #expect(ask(&g, at: 0.5) == "Glass")
 }
 
 @Test func aSoundPlaysWhenNothingIsInTheWay() {
@@ -197,6 +206,13 @@ private func freshDefaults() -> UserDefaults {
     #expect(again.sound(for: .sessionDone) == "")
     #expect(again.sound(for: .battery) == SoundEvent.battery.defaultSound)
     #expect(!again.soundsOn)
+}
+
+@Test func soundsBannerMentionsQuietHoursOnlyWhenTheyApply() {
+    #expect(!SettingsBanners.sounds(on: true).sentence.contains("quiet hours"))
+    #expect(SettingsBanners.sounds(on: true, quietHours: true).sentence.contains("quiet hours"))
+    // Off is off: nothing to add.
+    #expect(SettingsBanners.sounds(on: false, quietHours: true).sentence == SettingsBanners.sounds(on: false).sentence)
 }
 
 @Test func soundsBannerSaysWhetherTheyAreOn() {

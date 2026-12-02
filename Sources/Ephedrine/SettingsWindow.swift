@@ -383,6 +383,10 @@ struct ClaudePane: View {
                         Button("Save", action: saveCmuxPassword).buttonStyle(SettingsButtonStyle(.primary))
                     }
                     SettingsNote("Lets Ephedrine read cmux's panes and type there with the same rules as in Terminal, and only into an empty Claude Code prompt or its limit menu. Use the password you set in cmux. It's kept in your keychain. Saving an empty field removes it.")
+                    SettingsRow("Keep saved passwords across updates",
+                                subtitle: "After every update macOS stops Ephedrine reading the passwords it saved, and nothing in cmux is watched until you type this one again. On, a second copy is kept that macOS's own security tool can read, so an update no longer locks Ephedrine out. Any app running as you could read that copy the same way, without asking. Covers this password and the iPhone hotspot's. If Ephedrine can't read the password right now, save it once more after turning this on.") {
+                        Toggle("Keep saved passwords across updates", isOn: $settings.keepPasswordsAcrossUpdates).toggleStyle(ClayToggleStyle())
+                    }
                 }
                 .task { controller.refreshCmux() }
             }

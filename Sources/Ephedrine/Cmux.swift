@@ -30,7 +30,7 @@ enum CmuxKeychain {
     /// Never shows a dialog (see Keychain.read). Nothing saved (or an empty
     /// value) is `.none`; an item macOS would ask about, or any other failure, is `unreadable`.
     static func read() -> (password: String?, state: CmuxSavedPassword) {
-        switch Keychain.read(service: service, account: account) {
+        switch Keychain.readKept(service: service, account: account) {
         case .missing: return (nil, .none)
         case .unreadable(let status): return (nil, .unreadable(status))
         case .found(let pw): return pw.isEmpty ? (nil, .none) : (pw, .saved)
@@ -352,6 +352,7 @@ extension AppController {
     func saveCmuxPassword(_ password: String) -> Bool {
         let s = CmuxKeychain.save(password)
         if s == errSecSuccess { cmuxSeen.password = password.isEmpty ? .none : .saved }   // the line under the field follows at once
+        keepSharedCopy(service: CmuxKeychain.service, account: CmuxKeychain.account, secret: password, what: "cmux password")
         logLine(s != errSecSuccess ? "couldn't save the cmux password (OSStatus \(s))"
                 : password.isEmpty ? "cmux password removed" : "cmux password saved")
         cmuxSeen.access = nil   // "Checking…" (with no scan running, "Not watched") until the answer is in

@@ -90,7 +90,7 @@ Ephedrine can play a sound when something happens, so you don't have to watch th
 
 A finished session only makes a sound if its turn took 10 seconds or more, so quick answers you're already looking at stay quiet. Finishing means Claude ended its turn. A permission prompt or a question in the middle of a turn doesn't count.
 
-Pick the sound for each one in Settings, Sounds, or set it to None. The list has the sounds that come with macOS plus any you put in the Sounds folder in your Library. Sounds play at your Mac's volume. They stay quiet with the lid shut, and they don't follow Focus or Do Not Disturb, so turn them off with the switch at the top if you need silence.
+Pick the sound for each one in Settings, Sounds, or set it to None. The list has the sounds that come with macOS plus any you put in the Sounds folder in your Library. Sounds play at your Mac's volume. They stay quiet with the lid shut and while "I'm leaving" is on. They don't follow Focus or Do Not Disturb, so set quiet hours in the same pane for the hours you're asleep, or turn them off with the switch at the top.
 
 ## Install
 
@@ -173,6 +173,8 @@ Everything Ephedrine writes lives in `~/.claude/ephedrine`. That folder is reada
 Besides the usage meter, the only network request is an update check: every 6 hours Ephedrine reads the Homebrew formula (`raw.githubusercontent.com/3xyy/homebrew-tap/main/Formula/ephedrine.rb`) and shows "Update available" at the top of the menu when it installs a newer version. Turn it off in Settings → About.
 
 The app is ad-hoc signed because I don't have an Apple Developer ID. macOS ties Terminal control and the keychain's Always Allow to the exact build, so after an upgrade it asks for those two again.
+
+The same goes for a cmux or hotspot password you saved: after an upgrade Ephedrine can't read it until you type it again, and until then it isn't watching cmux. If you'd rather not retype it, turn on "Keep saved passwords across updates" in Settings, Claude Code. Ephedrine then keeps a second copy in your keychain that macOS's own `security` tool can read, which no upgrade changes. The trade-off is that any program running as you can read that copy the same way without being asked, so it's off unless you turn it on. Turning it off removes the copies.
 
 One private API is involved: `SACLockScreenImmediate` (login.framework) locks the screen when the lid closes. If a macOS update removes it, that feature logs an error and everything else carries on. (DisplayServices is only used to put the brightness back if an older version was interrupted while it had dimmed the screen.)
 
