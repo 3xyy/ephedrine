@@ -194,8 +194,8 @@ if (mode === "v2") {
   const dispose = mod.default.setup(api);
   await finished; await dispose();
 } else {
-  // OpenCode 1.x: the named export's hooks.
-  const h = await mod.Ephedrine({});
+  // OpenCode 1.19 calls default.server(input); older ones every export, the named one too.
+  const h = mode === "server" ? await mod.default.server({}) : await mod.Ephedrine({});
   for (const s of steps) { if (s.hook) await h[s.hook](s.input); else await h.event({ event: s.event }); out.push(snap()); }
 }
 console.log(out.join("\\n"));
@@ -255,7 +255,7 @@ private func drivePlugin(_ steps: String, mode: String) throws -> [String] {
      {"event": {"type": "session.status", "properties": {"sessionID": "ses_main", "status": {"type": "idle"}}}},
      {"event": {"type": "session.execution.succeeded", "data": {"sessionID": "ses_v2"}}}]
     """
-    #expect(try drivePlugin(steps, mode: "v1") == [
+    let expected = [
         "",
         "opencode-ses_main",
         "opencode-ses_main,opencode-ses_main~tool-call_1",
@@ -268,6 +268,7 @@ private func drivePlugin(_ steps: String, mode: String) throws -> [String] {
         "opencode-ses_main,opencode-ses_v2",
         "opencode-ses_v2",
         "",
-        ""])
+        ""]
+    for mode in ["v1", "server"] { #expect(try drivePlugin(steps, mode: mode) == expected, "\(mode)") }
     #expect(agentForSession("opencode-ses_main") == .opencode)
 }

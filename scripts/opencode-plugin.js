@@ -170,10 +170,15 @@ const hooks = () => ({
   "tool.execute.after": async (input) => { try { toolEnd(input?.sessionID, input?.callID); } catch (_) {} },
 });
 
-// OpenCode 2.x loads `export default {id, setup}` and calls setup(api) once per
-// scope; events come from api.event.subscribe() (checked against 2.6.5: an
-// object with only server() is loaded but never called). 1.x calls the named
-// export instead. Each subscribes once; markers written twice are harmless.
+// Three loaders, one file:
+// - OpenCode 2.x loads `export default {id, setup}` and calls setup(api) once
+//   per scope; events come from api.event.subscribe() (checked against 2.6.5,
+//   which never calls server()).
+// - OpenCode 1.x (1.19) reads a default export with an id as {id, server} and
+//   throws "must default export an object with server()" without one, so
+//   server(input) stays and returns the 1.x hooks.
+// - Older ones call every export: the named one, and default's server().
+// Markers written twice are harmless.
 const LOADED = Symbol.for("ephedrine.opencode.loaded");
 
 export const Ephedrine = async () => {
@@ -184,6 +189,7 @@ export const Ephedrine = async () => {
 
 export default {
   id: "ephedrine",
+  async server() { return hooks(); },
   setup(api) {
     const controller = new AbortController();
     const task = (async () => {
