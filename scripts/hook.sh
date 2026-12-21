@@ -17,7 +17,7 @@
 #   <sid>~<tool>     one running tool call (PreToolUse, long lease), removed by
 #                    that call's PostToolUse or PostToolUseFailure
 #   <sid>~ask-<tool> the same for a call that only asks the human something
-#   <sid>~sub-<tool> the same for a subagent's tool call
+#   <sid>~sub-<id>.<tool> the same for subagent <id>'s tool call
 #   <sid>~agent-<id> one running subagent (SubagentStart), removed by its
 #                    SubagentStop. Its own lease, renewed by each of the agent's
 #                    hooks: Esc fires no SubagentStop, so it must run out by itself.
@@ -61,11 +61,22 @@ field() {
 clean() { tr -cd 'A-Za-z0-9._-'; }
 
 sid=$(field session_id | clean)
-[ -z "$sid" ] && sid="default"
-[ -n "$agent" ] && sid="$agent-$sid"
 event=$(field hook_event_name)
 tid=$(field tool_use_id | clean)
 aid=$(field agent_id | clean)
+if [ -z "$sid" ]; then
+    # plutil refuses the whole thing over one odd value (a \u0000 or half an
+    # emoji in a tool's output). These fields come before the tool's input,
+    # and its id after the output, where the last one there is counts.
+    head=${input%%\"tool_input\"*}
+    pick() { printf '%s' "$1" | LC_ALL=C tr -d '\n' | LC_ALL=C sed -n "s/.*\"$2\"[[:space:]]*:[[:space:]]*\"\([^\"]*\)\".*/\1/p"; }
+    sid=$(pick "$head" session_id | clean)
+    event=$(pick "$head" hook_event_name)
+    aid=$(pick "$head" agent_id | clean)
+    tid=$(pick "$input" tool_use_id | clean)
+fi
+[ -z "$sid" ] && sid="default"
+[ -n "$agent" ] && sid="$agent-$sid"
 agent_lease=1800
 now=$(date +%s)
 # This session's markers. ":?" stops the script rather than let an empty name
@@ -75,7 +86,13 @@ mark="${dir:?}/${sid:?}"
 case "$action" in
     busy)
         expiry=$(( now + lease ))
-        rm -f "${mark:?}~stopped"
+        case "$event" in
+            PostToolUse|PostToolUseFailure)
+                [ -n "$tid" ] && rm -f "${mark:?}~$tid" "${mark:?}~ask-$tid" "${mark:?}~sub-$aid.$tid"
+                # A call the interrupt cut short, reported late: the turn stays over.
+                [ -z "$aid" ] && [ -e "$mark~stopped" ] && exit 0 ;;
+        esac
+        [ -z "$aid" ] && rm -f "${mark:?}~stopped"
         # Work goes on, so the wait is over. A subagent at work says nothing
         # about a question the main turn asked; it may about a permission.
         if [ -z "$aid" ] || grep -q ' permission' "$mark~wait" 2>/dev/null; then rm -f "${mark:?}~wait"; fi
@@ -85,18 +102,15 @@ case "$action" in
         fi
         if [ "$event" = "PreToolUse" ] && [ -n "$tid" ]; then
             kind=""
-            [ -n "$aid" ] && kind="sub-"
+            [ -n "$aid" ] && kind="sub-$aid."
             case "$(field tool_name)" in AskUserQuestion|ExitPlanMode) kind="ask-" ;; esac
             echo "$expiry" > "$mark~$kind$tid"
         elif [ "$event" = "SubagentStart" ] && [ -n "$aid" ]; then
             :   # written above
         else
-            case "$event" in
-                PostToolUse|PostToolUseFailure)
-                    [ -n "$tid" ] && rm -f "${mark:?}~$tid" "${mark:?}~ask-$tid" "${mark:?}~sub-$tid" ;;
-                SubagentStop)
-                    [ -n "$aid" ] && rm -f "${mark:?}~agent-$aid" ;;
-            esac
+            if [ "$event" = "SubagentStop" ] && [ -n "$aid" ]; then
+                rm -f "${mark:?}~agent-$aid" "${mark:?}~sub-$aid."*
+            fi
             echo "$expiry" > "$mark"
         fi
         ;;
@@ -112,6 +126,9 @@ case "$action" in
             case "$f" in
                 *"~stopped") [ "$event" = "Interrupt" ] && continue ;;
                 *"~agent-"*) [ -n "$keep_agents" ] && continue ;;
+                # A background agent's long build outlives the main turn. After Esc
+                # it can't be told from one that was cut short, so not then.
+                *"~sub-"*) [ "$event" = "Stop" ] && continue ;;
             esac
             rm -f "${f:?}"
         done
@@ -133,7 +150,7 @@ case "$action" in
             PermissionRequest) since=$(( now + 6 )) ;;
         esac
         folder=$(field cwd | tr -d '[:cntrl:]')
-        folder=$(basename "${folder:-/}" | cut -c1-60)
+        folder=$(basename "${folder:-/}" | LC_ALL=en_US.UTF-8 cut -c1-60)   # without it, a long name could be cut inside a letter
         [ "$folder" = "/" ] && folder=""
         printf '%s %s %s\n' "$since" "$kind" "$folder" > "$mark~wait"
         ;;

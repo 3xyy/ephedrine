@@ -94,7 +94,7 @@ private func expiry(_ home: String, _ marker: String) -> Double {
     try? "1".write(toFile: home + "/.claude/ephedrine/sessions/s1~agent-a1", atomically: true, encoding: .utf8)
     hook(home, ["busy", "7200"], #"{"session_id":"s1","hook_event_name":"PreToolUse","tool_use_id":"t9","agent_id":"a1"}"#)
     #expect(expiry(home, "s1~agent-a1") >= before + 1800 - 1)
-    #expect(markers(home).contains("s1~sub-t9"))
+    #expect(markers(home).contains("s1~sub-a1.t9"))
 }
 
 @Test func aMissingFieldIsEmptyWherePlutilPrintsItsErrorOnStdout() throws {
@@ -169,7 +169,7 @@ private func expiryWord(_ home: String, _ marker: String) -> Double {
     let home = scratchHome()
     hook(home, ["busy", "7200"], #"{"session_id":"s1","hook_event_name":"PreToolUse","tool_name":"Bash","tool_use_id":"t1"}"#)
     hook(home, ["busy", "7200"], #"{"session_id":"s1","hook_event_name":"PreToolUse","tool_name":"Bash","tool_use_id":"t2","agent_id":"a1"}"#)
-    #expect(markers(home) == ["s1~t1", "s1~sub-t2", "s1~agent-a1"])
+    #expect(markers(home) == ["s1~t1", "s1~sub-a1.t2", "s1~agent-a1"])
     hook(home, ["idle"], #"{"session_id":"s1","hook_event_name":"Interrupt","source":"user","reason":"stop"}"#)
     #expect(markers(home) == ["s1~stopped", "s1~agent-a1"])
     #expect(abs(expiryWord(home, "s1~stopped") - Date().timeIntervalSince1970) < 5)
@@ -182,4 +182,42 @@ private func expiryWord(_ home: String, _ marker: String) -> Double {
     hook(home, ["busy", "7200"], #"{"session_id":"s1","hook_event_name":"PreToolUse","tool_name":"Bash","tool_use_id":"t1"}"#)
     hook(home, ["busy", "300"], #"{"session_id":"s1","hook_event_name":"PostToolUseFailure","tool_name":"Bash","tool_use_id":"t1"}"#)
     #expect(markers(home) == ["s1"])
+}
+
+// Review 2026-12-21: Stop took a background agent's running tool call with it,
+// leaving only the agent's own half hour, so a longer silent build looked done.
+@Test func aBackgroundAgentsBuildOutlivesTheMainTurn() {
+    let home = scratchHome()
+    hook(home, ["busy", "1800"], #"{"session_id":"s1","hook_event_name":"SubagentStart","agent_id":"a1"}"#)
+    hook(home, ["busy", "7200"], #"{"session_id":"s1","hook_event_name":"PreToolUse","tool_name":"Bash","tool_use_id":"t1","agent_id":"a1"}"#)
+    hook(home, ["idle"], #"{"session_id":"s1","hook_event_name":"Stop"}"#)
+    #expect(markers(home) == ["s1~agent-a1", "s1~sub-a1.t1"])
+    #expect(expiry(home, "s1~sub-a1.t1") - Date().timeIntervalSince1970 > 7000)
+    // The agent's end takes along whatever call of its never reported back.
+    hook(home, ["busy", "300"], #"{"session_id":"s1","hook_event_name":"SubagentStop","agent_id":"a1"}"#)
+    #expect(markers(home) == ["s1"])
+}
+
+@Test func aCallReportedAfterEscDoesntReviveTheTurn() {
+    let home = scratchHome()
+    hook(home, ["busy", "7200"], #"{"session_id":"s1","hook_event_name":"PreToolUse","tool_name":"Bash","tool_use_id":"t1"}"#)
+    hook(home, ["idle"], #"{"session_id":"s1","hook_event_name":"Interrupt","source":"user","reason":"stop"}"#)
+    hook(home, ["busy", "300"], #"{"session_id":"s1","hook_event_name":"PostToolUseFailure","tool_name":"Bash","tool_use_id":"t1"}"#)
+    #expect(markers(home) == ["s1~stopped"])
+    // A background agent going on says nothing about the main turn.
+    hook(home, ["busy", "300"], #"{"session_id":"s1","hook_event_name":"PostToolUse","tool_use_id":"t2","agent_id":"a1"}"#)
+    #expect(markers(home).contains("s1~stopped") && markers(home).contains("s1~agent-a1"))
+}
+
+// plutil refuses a whole event over one odd value; the session then went by "default".
+@Test func anEventPlutilCantReadStillFindsItsSession() {
+    let home = scratchHome()
+    for odd in [#"\u0000"#, #"\ud83d"#, "1e999"] {
+        let value = odd == "1e999" ? odd : "\"a\(odd)b\""
+        hook(home, ["busy", "7200"], #"{"session_id":"s1","cwd":"/x","hook_event_name":"PreToolUse","tool_name":"Bash","tool_input":{"session_id":"no","command":"x"},"tool_use_id":"t1"}"#)
+        #expect(markers(home) == ["s1~t1"])
+        hook(home, ["busy", "300"], #"{"session_id":"s1","cwd":"/x","hook_event_name":"PostToolUse","tool_name":"Bash","tool_input":{"session_id":"no","tool_use_id":"no"},"tool_response":{"out":\#(value)},"tool_use_id":"t1"}"#)
+        #expect(markers(home) == ["s1"], "\(odd)")
+        hook(home, ["idle"], #"{"session_id":"s1","hook_event_name":"SessionEnd"}"#)
+    }
 }

@@ -39,13 +39,16 @@ private let answer = """
     #expect(codexRateLimits(output: #"{"id":1,"result":{"rateLimits":{}}}"#) == nil)
     #expect(codexRateLimits(output: #"{"id":2,"error":{"code":-32600,"message":"not signed in"}}"#) == nil)
     #expect(parseCodexUsage(["rateLimits": ["primary": NSNull(), "secondary": ["windowDurationMins": 300]]], now: Date()).isEmpty)
+    // An error is an answer too: waiting on took 15 s each time.
+    #expect(codexAnswered(output: #"{"id":2,"error":{"code":-32600}}"#) && codexAnswered(output: answer))
+    #expect(!codexAnswered(output: #"{"id":1,"result":{}}"# + "\nnot json"))
     let requests = codexUsageRequest.split(separator: "\n")
     #expect(requests.count == 3 && requests.allSatisfy { (try? JSONSerialization.jsonObject(with: Data($0.utf8))) != nil })
 }
 
 @Test func codexWindowNames() {
     #expect(codexWindowName(300 * 60) == "session (5h)" && codexWindowName(10080 * 60) == "weekly")
-    #expect(codexWindowName(43200 * 60) == "(30d)" && codexWindowName(1440 * 60) == "(24h)" && codexWindowName(nil) == "limit")
+    #expect(codexWindowName(43200 * 60) == "(30d)" && codexWindowName(1440 * 60) == "(24h)" && codexWindowName(nil) == "limit" && codexWindowName(1800) == "(30m)")
 }
 
 @Test func codexIsAskedOnlyWhenItMatters() {
@@ -56,4 +59,8 @@ private let answer = """
     #expect(!codexUsageDue(lastAsked: t, menuOpening: false, codexWorkedSince: false, now: t + 9999))   // Codex idle: leave it be
     #expect(!codexUsageDue(lastAsked: t, menuOpening: false, codexWorkedSince: true, now: t + 600))
     #expect(codexUsageDue(lastAsked: t, menuOpening: false, codexWorkedSince: true, now: t + 601))
+    // A limit that reset since: its old percentage must go, though Codex is idle. Once.
+    #expect(codexUsageDue(lastAsked: t, menuOpening: false, codexWorkedSince: false, resets: [t + 700], now: t + 700))
+    #expect(!codexUsageDue(lastAsked: t, menuOpening: false, codexWorkedSince: false, resets: [t + 700], now: t + 699))
+    #expect(!codexUsageDue(lastAsked: t + 710, menuOpening: false, codexWorkedSince: false, resets: [t + 700], now: t + 9999))
 }

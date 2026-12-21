@@ -24,7 +24,6 @@ const written = new Map();   // marker name -> expiry we last wrote
 const parents = new Map();   // child session -> parent session
 const busy = new Set();      // marker names (sessions) we hold busy
 const asks = new Map();      // open question or permission -> { sid, tool }
-let folder = "";             // 1.x: the project's folder; 2.x events carry theirs
 
 const clean = (s) => String(s).replace(/[^A-Za-z0-9._-]/g, "");
 const now = () => Math.floor(Date.now() / 1000);
@@ -73,14 +72,24 @@ function put(name, text) {
 // It waits for its human. After 6 s without an answer Ephedrine says so.
 const waitOf = (sid) => `opencode-${clean(parents.get(sid) || sid)}~wait`;
 
-function asked(id, sid, dir) {
-  if (!id || !sid) return;
-  // The call that asks stands still until it's answered. With one open, it's that one.
+// OpenCode going away in the middle of a turn: nothing is working any more.
+// One listener for the process, however many projects load this file.
+const EXIT = Symbol.for("ephedrine.opencode.exit");
+if (!globalThis[EXIT]) {
+  globalThis[EXIT] = new Set();
+  process.once("exit", () => { for (const clear of globalThis[EXIT]) clear(); });
+}
+globalThis[EXIT].add(() => { for (const name of [...written.keys()]) remove(name); });
+
+function asked(id, sid, dir, call) {
+  if (!id || !sid || asks.has(id)) return;
+  // The call that asks stands still until it's answered. 2.x says which it is; else, with one open, it's that one.
   const open = [...written.keys()].filter((n) => n.startsWith(`${base(sid)}~tool-`));
-  const tool = open.length === 1 ? open[0] : null;
+  const named = call && open.find((n) => n === `${base(sid)}~tool-${clean(call)}`);
+  const tool = named || (open.length === 1 ? open[0] : null);
   if (tool) remove(tool);
   asks.set(id, { sid, tool });
-  const name = path.basename(dir || folder || "").replace(/[\x00-\x1f]/g, "").slice(0, 60);
+  const name = path.basename(dir || "").replace(/[\x00-\x1f]/g, "").slice(0, 60);
   put(waitOf(sid), `${now() + 6} question ${name}`.trim());
 }
 
@@ -111,7 +120,9 @@ function markBusy(sid) {
   write(name, SHORT);
 }
 
-function markIdle(sid, stopped = false) {
+// `over`: the turn was stopped or the session is gone. Otherwise it finished,
+// and a subagent it left working in the background goes on.
+function markIdle(sid, { stopped = false, over = stopped } = {}) {
   if (!sid) return;
   const name = base(sid);
   if (stopped && !parents.has(sid)) put(`${name}~stopped`, now());   // first, so it never just looks finished
@@ -123,7 +134,9 @@ function markIdle(sid, stopped = false) {
   try { files = fs.readdirSync(DIR); } catch (_) {}
   for (const f of files) {
     if (f.startsWith(`${name}~tool-`)) remove(f);
-    if (!parents.has(sid) && f.startsWith(`opencode-${clean(sid)}~`) && !f.endsWith("~stopped")) remove(f);
+    if (parents.has(sid) || !f.startsWith(`opencode-${clean(sid)}~`) || f.endsWith("~stopped")) continue;
+    if (!over && [...busy].some((kid) => f === kid || f.startsWith(`${kid}~`))) continue;
+    remove(f);
   }
 }
 
@@ -151,7 +164,7 @@ function statusType(status) {
 // ending the turn; the idle that follows ends it.
 const NOT_THE_END = new Set(["MessageAbortedError", "ContextOverflowError"]);
 
-function handle(event) {
+function handle(event, folder) {   // folder: 1.x's project; 2.x events carry theirs
   if (!event || typeof event !== "object") return;
   const p = props(event);
   const sid = sessionOf(event);
@@ -178,11 +191,14 @@ function handle(event) {
     case "session.idle":
     case "session.execution.succeeded":
     case "session.execution.failed":
+      markIdle(sid);
+      return;
     case "session.deleted":
-      markIdle(sid || (p.info && p.info.id));
+      markIdle(sid || (p.info && p.info.id), { over: true });
+      parents.delete(sid);
       return;
     case "session.execution.interrupted":
-      markIdle(sid, p.reason === "user");
+      markIdle(sid, { stopped: p.reason === "user", over: true });
       return;
     case "session.error":
       if (!NOT_THE_END.has(p.error && p.error.name)) markIdle(sid);
@@ -191,10 +207,10 @@ function handle(event) {
     case "permission.asked":
     case "permission.updated":   // before 1.4
     case "question.asked":
-      asked(p.id, sid, event.location && event.location.directory);
+      asked(p.id, sid, (event.location && event.location.directory) || folder, p.source && p.source.id);
       return;
     case "form.created":         // 2.x: its question tool, among others
-      asked(p.form && p.form.id, sid, event.location && event.location.directory);
+      asked(p.form && p.form.id, sid, (event.location && event.location.directory) || folder);
       return;
     case "permission.replied":
     case "question.replied":
@@ -229,8 +245,8 @@ function handle(event) {
   }
 }
 
-const hooks = () => ({
-  event: async ({ event }) => { try { handle(event?.event || event); } catch (_) {} },
+const hooks = (folder) => ({
+  event: async ({ event }) => { try { handle(event?.event || event, folder); } catch (_) {} },
   "tool.execute.before": async (input) => { try { toolStart(input?.sessionID, input?.callID); } catch (_) {} },
   "tool.execute.after": async (input) => { try { toolEnd(input?.sessionID, input?.callID); } catch (_) {} },
 });
@@ -255,7 +271,7 @@ export const Ephedrine = async () => {
 
 export default {
   id: "ephedrine",
-  async server(input) { folder = (input && input.directory) || ""; return hooks(); },
+  async server(input) { return hooks(input && input.directory); },
   setup(api) {
     const controller = new AbortController();
     const task = (async () => {

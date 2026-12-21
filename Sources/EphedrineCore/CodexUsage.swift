@@ -22,6 +22,14 @@ public func codexRateLimits(output: String) -> [String: Any]? {
     return nil
 }
 
+/// Whether request 2 was answered at all, an error included: then there's nothing more to wait for.
+public func codexAnswered(output: String) -> Bool {
+    output.split(separator: "\n").contains { line in
+        guard let m = (try? JSONSerialization.jsonObject(with: Data(line.utf8))) as? [String: Any] else { return false }
+        return (m["id"] as? NSNumber)?.intValue == 2
+    }
+}
+
 /// Codex's limits as menu rows, the short window before the long one. A plan
 /// can have limits beside the main one (a model with its own); those carry a name.
 public func parseCodexUsage(_ result: [String: Any], now: Date) -> [UsageLimit] {
@@ -59,16 +67,19 @@ public func parseCodexUsage(_ result: [String: Any], now: Date) -> [UsageLimit] 
 func codexWindowName(_ window: TimeInterval?) -> String {
     guard let window, window > 0 else { return "limit" }
     if window == 7 * 86400 { return "weekly" }
+    if window < 3600 { return "(\(max(1, Int(window / 60)))m)" }
     let hours = Int((window / 3600).rounded())
     if hours == 5 { return "session (5h)" }
-    return hours >= 48 && hours % 24 == 0 ? "(\(hours / 24)d)" : "(\(max(1, hours))h)"
+    return hours >= 48 && hours % 24 == 0 ? "(\(hours / 24)d)" : "(\(hours)h)"
 }
 
 /// Whether to ask Codex again. It starts a process each time (about half a
 /// second), so: when the menu opens after a minute, and otherwise every ten
-/// minutes, but only while Codex has worked since the last answer.
-public func codexUsageDue(lastAsked: Date?, menuOpening: Bool, codexWorkedSince: Bool, now: Date) -> Bool {
+/// minutes, but only while Codex has worked since the last answer or a limit
+/// has reset since (`resets`: the times it gave), so an old 90% doesn't stay.
+public func codexUsageDue(lastAsked: Date?, menuOpening: Bool, codexWorkedSince: Bool, resets: [Date] = [], now: Date) -> Bool {
     guard let last = lastAsked else { return true }
     let age = now.timeIntervalSince(last)
-    return menuOpening ? age > 60 : codexWorkedSince && age > 600
+    if menuOpening { return age > 60 }
+    return age > 600 && (codexWorkedSince || resets.contains { $0 > last && $0 <= now })
 }

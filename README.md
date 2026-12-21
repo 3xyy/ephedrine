@@ -91,9 +91,9 @@ Shortcuts work from any app. ⌃⌥⌘E opens the menu and ⌃⌥⌘L is "I'm le
 
 ### Sounds
 
-Ephedrine can play a sound when something happens, so you don't have to watch the screen. By default you hear one when a Claude session finishes its turn and is waiting for you, when the Mac is about to sleep, when the battery reaches your limit, when your usage passes the alert level (and when a session hits its limit, if you've turned on continuing after a usage limit), and when something needs you (auto-continue gave up, the Mac got too hot, lid-closed mode stopped, or the cmux password needs saving again). There's also a separate sound for when the last working session finishes, which starts set to None.
+Ephedrine can play a sound when something happens, so you don't have to watch the screen. By default you hear one when a Claude session finishes its turn and is waiting for you, when the Mac is about to sleep, when the battery reaches your limit, when your usage passes the alert level (and when a session hits its limit, if you've turned on continuing after a usage limit), when an agent has been waiting for your answer for 6 seconds, and when something needs you (auto-continue gave up, the Mac got too hot, lid-closed mode stopped, or the cmux password needs saving again). There's also a separate sound for when the last working session finishes, which starts set to None.
 
-A finished session only makes a sound if its turn took 10 seconds or more, so quick answers you're already looking at stay quiet. Finishing means Claude ended its turn. A permission prompt or a question in the middle of a turn doesn't count.
+A finished session only makes a sound if its turn took 10 seconds or more, so quick answers you're already looking at stay quiet. Finishing means Claude ended its turn. A permission prompt or a question in the middle of a turn has its own sound.
 
 Pick the sound for each one in Settings, Sounds, or set it to None. The list has the sounds that come with macOS plus any you put in the Sounds folder in your Library. Sounds play at your Mac's volume. They stay quiet with the lid shut and while "I'm leaving" is on. They don't follow Focus or Do Not Disturb, so set quiet hours in the same pane for the hours you're asleep, or turn them off with the switch at the top.
 
@@ -104,7 +104,7 @@ brew install 3xyy/tap/ephedrine
 ephedrine setup
 ```
 
-`ephedrine setup` puts the app in `~/Applications`, adds its hooks to `~/.claude/settings.json` (your old file is saved as `settings.json.bak`), adds Codex's hooks and OpenCode's plugin if you have them, and starts it. The first launch opens a setup screen that goes through each permission. Claude Code sessions that were already open need a restart to pick up the hooks.
+`ephedrine setup` puts the app in `~/Applications`, adds its hooks to `~/.claude/settings.json` (your version without them is kept as `settings.json.ephedrine-bak`), adds Codex's hooks and OpenCode's plugin if you have them, and starts it. The first launch opens a setup screen that goes through each permission. Claude Code sessions that were already open need a restart to pick up the hooks.
 
 The formula builds from source, so you need macOS 14.4 or later and the Xcode Command Line Tools, which Homebrew already requires.
 
@@ -143,9 +143,9 @@ The heat setting uses macOS's thermal pressure level (Warm, Hot, Very hot) becau
 
 Claude Code runs a small hook script when you send a prompt, around every tool call, when a subagent starts and ends, and when it stops. The script keeps a marker file per session in `~/.claude/ephedrine/sessions` holding an expiry time, and the app checks every 3 seconds. A tool call or a subagent gets a two hour lease so a long build or agent can't time out halfway; the next hook shortens it again. A background agent stays counted after the main turn ends, until it finishes. Esc and Ctrl-C end a session's turn at once with Claude Code 2.1.335 or later; an older one fires no hook for them, so a cancelled prompt just expires (or use "Claude is done" in Settings).
 
-A session waiting for you gets a `~wait` marker from Claude Code's notification hook, Codex's permission hook or OpenCode's events, and any later hook of that session clears it. Approving a command fires no hook until the command is done, so once you've touched the Mac a permission no longer counts as waiting: a build you just approved is never mistaken for one that wasn't.
+A session waiting for you gets a `~wait` marker from Claude Code's notification hook, Codex's permission hook or OpenCode's events, and any later hook of that session clears it. Approving a command fires no hook until the command is done, so once you've typed in a terminal, an editor or an agent's own app, a permission no longer shows as waiting, and any touch of the Mac keeps the session counted as working: a build you just approved is never mistaken for one that wasn't.
 
-Codex fires the same hooks with the same fields, plus one when you press Esc, so it runs the same script and its markers are named `codex-<session>`. `ephedrine agents` adds them to `~/.codex/hooks.json` (or `config.toml` if there's no `hooks.json`) together with the trust entries Codex wants, so you don't have to approve them in `/hooks`. The OpenCode plugin (`~/.config/opencode/plugins/ephedrine.js`) writes `opencode-<session>` markers from OpenCode's own events. For any other agent, Ephedrine adds up the processor time of the agent and everything it started, every 30 seconds, and counts it as working above 5% of one core. An idle agent uses about 2%.
+Codex fires the same hooks with the same fields, plus one when you press Esc, so it runs the same script and its markers are named `codex-<session>`. `ephedrine agents` adds them to `~/.codex/hooks.json` (or `config.toml` if there's no `hooks.json`) together with the trust entries Codex wants, so you don't have to approve them in `/hooks`. Hooks of your own stay as they are, and if Codex can't load its config with the new ones in, both files are put back. The OpenCode plugin (`~/.config/opencode/plugins/ephedrine.js`) writes `opencode-<session>` markers from OpenCode's own events. For any other agent, Ephedrine adds up the processor time of the agent and everything it started, every 30 seconds, and counts it as working above 5% of one core. An idle agent uses about 2%.
 
 ### Power assertions
 

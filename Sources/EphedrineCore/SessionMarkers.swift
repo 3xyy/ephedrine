@@ -17,9 +17,18 @@ public struct SessionWait: Equatable, Sendable {
         case limit        // the usage limit reset while the Mac slept: Claude Code waits for Enter
     }
     public let session: String, since: Date, kind: Kind, folder: String?
-    public init(session: String, since: Date, kind: Kind, folder: String?) {
-        self.session = session; self.since = since; self.kind = kind; self.folder = folder
+    /// Someone has typed in a terminal since it asked, so a permission may have
+    /// been given: nothing says so until the tool is done. A question's answer
+    /// clears the wait itself.
+    public let maybeAnswered: Bool
+    public init(session: String, since: Date, kind: Kind, folder: String?, maybeAnswered: Bool = false) {
+        self.session = session; self.since = since; self.kind = kind; self.folder = folder; self.maybeAnswered = maybeAnswered
     }
+
+    /// Codex's hook runs the moment it asks, and hook.sh dates the wait six
+    /// seconds later; Claude Code's runs after six seconds without a key.
+    static let codexDelay: TimeInterval = 6
+    var askedAt: Date { agentForSession(session) == .codex ? since.addingTimeInterval(-Self.codexDelay) : since }
 
     /// How long the session still counts as working, so there's time to answer
     /// (from a phone, too) before the Mac may sleep. A permission gets longer:
@@ -41,10 +50,13 @@ public struct SessionWait: Equatable, Sendable {
 
 public struct SessionScan: Equatable, Sendable {
     public var live: [String: TimeInterval] = [:]     // working sessions, and when the last marker of each runs out
-    public var waiting: [String: SessionWait] = [:]
+    public var waiting: [String: SessionWait] = [:]   // see also `openWaits`
     public var interrupted: Set<String> = []          // stopped with Esc: over, but not finished
     public var spent: [String] = []                   // files to remove
     public init() {}
+
+    /// Those that still need an answer as far as anyone can tell: what the menu and status.json say.
+    public var openWaits: [String: SessionWait] { waiting.filter { !$0.value.maybeAnswered } }
 
     /// Sessions whose markers going away isn't "finished".
     public var quietEnds: Set<String> { interrupted.union(waiting.keys) }
@@ -60,9 +72,13 @@ private struct Marker { let rest: String; let expiry: TimeInterval; let written:
 /// The main turn stands still while it waits; its subagents may not.
 private func isAgents(_ m: Marker) -> Bool { m.rest.hasPrefix("agent-") || m.rest.hasPrefix("sub-") }
 
-/// `lastInput`: when a key or the mouse was last touched. After it, a
-/// permission may have been given (nothing says so), so that wait no longer counts.
-public func scanSessions(_ files: [MarkerFile], now: Date, lastInput: Date, leaseFallback: TimeInterval) -> SessionScan {
+/// `lastInput`: when a key or the mouse was last touched, `lastTerminalInput`:
+/// the same with an app in front that an agent can run in. Any input since a
+/// permission was asked for keeps the session counted as working (a build may
+/// have been approved); only input there takes "needs you" away again, so
+/// working in a browser doesn't hide it.
+public func scanSessions(_ files: [MarkerFile], now: Date, lastInput: Date, lastTerminalInput: Date,
+                         leaseFallback: TimeInterval) -> SessionScan {
     var out = SessionScan()
     let epoch = now.timeIntervalSince1970
     var markers: [String: [Marker]] = [:]
@@ -79,11 +95,10 @@ public func scanSessions(_ files: [MarkerFile], now: Date, lastInput: Date, leas
             guard words.count >= 2, let since = Double(words[0]), let kind = SessionWait.Kind(rawValue: words[1]),
                   epoch - since < waitFor else { out.spent.append(f.name); continue }
             guard since <= epoch else { continue }   // Codex's: not long enough yet to call it waiting
-            let wait = SessionWait(session: sid, since: Date(timeIntervalSince1970: since), kind: kind,
-                                   folder: words.count > 2 ? words[2] : nil)
-            // Input since: a question's answer would have cleared it, a permission's wouldn't.
-            if kind == .permission && lastInput > wait.since { continue }
-            out.waiting[sid] = wait
+            let folder = words.count > 2 ? words[2] : nil
+            let wait = SessionWait(session: sid, since: Date(timeIntervalSince1970: since), kind: kind, folder: folder)
+            out.waiting[sid] = kind == .permission && lastTerminalInput > wait.askedAt
+                ? SessionWait(session: sid, since: wait.since, kind: kind, folder: folder, maybeAnswered: true) : wait
         } else if let e = markerExpiry(contents: f.contents, mtime: f.mtime, leaseFallback: leaseFallback), epoch < e {
             markers[sid, default: []].append(Marker(rest: rest, expiry: e, written: f.mtime ?? now))
         } else {
@@ -91,7 +106,7 @@ public func scanSessions(_ files: [MarkerFile], now: Date, lastInput: Date, leas
         }
     }
     for (sid, all) in markers {
-        let counted = out.waiting[sid].map { stillWorking(all, during: $0, now: now) } ?? all
+        let counted = out.waiting[sid].map { stillWorking(all, during: $0, lastInput: lastInput, now: now) } ?? all
         if let last = counted.map(\.expiry).max() { out.live[sid] = last }
     }
     return out
@@ -100,8 +115,9 @@ public func scanSessions(_ files: [MarkerFile], now: Date, lastInput: Date, leas
 /// The markers that still count while a session waits: all of them for
 /// `hold`, then only its subagents', unless another of the main turn's calls
 /// runs beside the one that waits.
-private func stillWorking(_ all: [Marker], during wait: SessionWait, now: Date) -> [Marker] {
+private func stillWorking(_ all: [Marker], during wait: SessionWait, lastInput: Date, now: Date) -> [Marker] {
     guard wait.kind != .limit, now.timeIntervalSince(wait.since) >= wait.hold else { return all }
+    if wait.kind == .permission && lastInput > wait.askedAt { return all }
     let tools = all.filter { !$0.rest.isEmpty && !isAgents($0) }
     // Calls made at the same time run side by side. An older one is a leftover:
     // a turn doesn't go on before its calls are back.
@@ -114,6 +130,8 @@ private func stillWorking(_ all: [Marker], during wait: SessionWait, now: Date) 
 
 /// Which waits to tell the owner about: each once, and not one that is old
 /// news by the time it can be told (Ephedrine just started, or the Mac slept).
+/// Claude Code only says so while its prompt stands unanswered, so that is told
+/// whatever happened since; Codex's may have been approved in those six seconds.
 public struct WaitNotices: Sendable {
     public static let stale: TimeInterval = 600
     private var told: [String: Date] = [:]
@@ -122,7 +140,8 @@ public struct WaitNotices: Sendable {
     public mutating func due(_ waiting: [String: SessionWait], fullyAwake: Bool, now: Date) -> [SessionWait] {
         guard fullyAwake else { return [] }   // a notification would pull a nap into a full wake
         var out: [SessionWait] = []
-        for (sid, w) in waiting.sorted(by: { $0.key < $1.key }) where told[sid] != w.since {
+        for (sid, w) in waiting.sorted(by: { $0.key < $1.key })
+        where told[sid] != w.since && !(w.maybeAnswered && agentForSession(sid) == .codex) {
             told[sid] = w.since
             if now.timeIntervalSince(w.since) < Self.stale { out.append(w) }
         }
@@ -150,4 +169,17 @@ public struct InputClock: Sendable {
         last = (at, idle, uptime)
         return at
     }
+}
+
+/// Apps an agent runs in, or is answered in: terminals, editors with one, and
+/// the agents' own apps. Input with one of these in front may be an answer.
+public func canHostAgent(bundleID: String?) -> Bool {
+    guard let id = bundleID?.lowercased() else { return false }
+    let known = ["com.apple.terminal", "com.googlecode.iterm2", "com.cmuxterm.app", "com.mitchellh.ghostty", "dev.warp.warp-stable",
+                 "net.kovidgoyal.kitty", "com.github.wez.wezterm", "org.alacritty", "co.zeit.hyper", "org.tabby", "com.raphaelamorim.rio",
+                 "dev.commandline.waveterm", "com.microsoft.vscode", "com.microsoft.vscodeinsiders", "com.vscodium", "com.exafunction.windsurf",
+                 "dev.zed.zed", "com.apple.dt.xcode", "com.sublimetext.4", "org.gnu.emacs", "com.anthropic.claudefordesktop",
+                 "com.openai.codex", "com.conductor.app"]
+    let families = ["com.jetbrains.", "com.todesktop.", "com.t3tools.", "dev.zed.", "com.google.android.studio"]   // Cursor is a ToDesktop app
+    return known.contains(id) || families.contains { id.hasPrefix($0) }
 }

@@ -11,7 +11,9 @@ let statusPath = "\(home)/.claude/ephedrine/status.json"
 extension AppController {
     func application(_ application: NSApplication, open urls: [URL]) {
         let from = linkSender()
-        for url in urls { handleControlURL(url, from: from) }
+        for url in urls {
+            if pendingLinks != nil { pendingLinks?.append((url, from)) } else { handleControlURL(url, from: from) }
+        }
         // macOS brings the app a link is for to the front. With no window to
         // show, that left the keyboard going nowhere (2026-12-21: still in
         // front seconds later), so give it back. Activation can land just
@@ -97,9 +99,10 @@ extension AppController {
                                  pid: getpid(), enabled: settings.enabled, keepingAwake: awake.systemOn,
                                  headline: statusText(), detail: nextText(), stayAwake: stay, away: awayMode,
                                  workingSessions: live.count, workingAgents: agents.sorted(),
-                                 waiting: sessions.waiting.values.sorted { $0.since < $1.since }.map(ControlStatus.Waiting.init),
+                                 waiting: sessions.openWaits.values.sorted { $0.since < $1.since }.map(ControlStatus.Waiting.init),
                                  usage: allUsageLimits.map(ControlStatus.Usage.init), updatedAt: Date())
-        guard force || statusWriteDue(last: lastStatus, lastWrite: lastStatusWrite, next: next, now: Date()) else { return }
+        guard force || statusWriteDue(last: lastStatus, lastWrite: lastStatusWrite, there: fm.fileExists(atPath: statusPath),
+                                      next: next, now: Date()) else { return }
         let tmp = statusPath + ".tmp"
         guard fm.createFile(atPath: tmp, contents: next.encoded(), attributes: [.posixPermissions: 0o600]),
               rename(tmp, statusPath) == 0 else {

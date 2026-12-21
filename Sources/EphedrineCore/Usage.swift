@@ -147,8 +147,8 @@ public func usagePace(_ l: UsageLimit, now: Date) -> UsagePace? {
         text = "Now: day \(min(days, Int(done / 86400) + 1)) of \(days)"
     } else {
         let mins = Int(done / 60), h = mins / 60, m = mins % 60
-        let span = Int(window / 3600)
-        text = "Now: " + (h > 0 ? "\(h) hr \(m) min" : "\(m) min") + " of \(span) hr"
+        let span = window < 3600 ? "\(Int(window / 60)) min" : "\(Int(window / 3600)) hr"
+        text = "Now: " + (h > 0 ? "\(h) hr \(m) min" : "\(m) min") + " of " + span
     }
     // Straight-line projection, once there's enough of the window to judge
     // (5% of it) and some use to go on.

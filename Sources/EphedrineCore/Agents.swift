@@ -128,14 +128,20 @@ public func codingAgent(_ p: ProcText) -> CodingAgent? {
     return CodingAgent.allCases.first { a in a.packagePaths.contains { p.args.contains($0) } }
 }
 
-/// Names other tools share. AWS's `copilot` is a native binary, GitHub's
-/// Copilot CLI a node script, so a native `copilot` isn't the agent. The
-/// `goose` migration tool always takes a command the agent doesn't have
-/// (`goose postgres … up`): the agent is `goose` alone or `goose session|run|web`.
+/// Names other tools share, told apart by the command that follows. AWS's
+/// `copilot` always takes one of its own (`copilot svc deploy`); GitHub's
+/// runs bare or with flags. The `goose` migration tool ends in one
+/// (`goose -dir db postgres … up`); the agent's are others.
 private func nativeNameMeansAgent(_ a: CodingAgent, args: [String]) -> Bool {
     switch a {
-    case .copilot: return false
-    case .goose: return args.first.map { ["session", "run", "web", "s"].contains($0) } ?? true
+    case .copilot:
+        let aws: Set = ["app", "completion", "deploy", "docs", "env", "init", "job", "pipeline", "run", "secret", "storage", "svc", "task", "version"]
+        return args.first.map { !aws.contains($0) } ?? true
+    case .goose:
+        let migrations: Set = ["up", "up-by-one", "up-to", "down", "down-to", "redo", "reset", "status", "version", "create", "fix", "validate"]
+        let agent: Set = ["session", "s", "run", "web", "acp", "recipe", "schedule", "configure", "info", "project", "projects", "bench", "mcp"]
+        if args.isEmpty { return true }
+        return args.contains(where: agent.contains) && !args.contains(where: migrations.contains)
     default: return true
     }
 }

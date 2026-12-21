@@ -69,20 +69,21 @@ public func codexHooksInstalled(configTOML: String?, hooksJSON: String? = nil,
     return codexHookEvents.allSatisfy { event in
         let key = codexEventKeys[event] ?? event
         let groups = jsonEvents[event] as? [[String: Any]] ?? []
-        if let i = groups.firstIndex(where: { g in
-            (g["hooks"] as? [[String: Any]] ?? []).contains { ($0["command"] as? String)?.contains(ours) == true }
-        }) {
-            return text.contains("[hooks.state.\"\(hooksPath):\(key):\(i):0\"]")
+        for (g, group) in groups.enumerated() {
+            let handlers = group["hooks"] as? [[String: Any]] ?? []
+            if let h = handlers.firstIndex(where: { ($0["command"] as? String)?.contains(ours) == true }) {
+                return text.contains("[hooks.state.\"\(hooksPath):\(key):\(g):\(h)\"]")
+            }
         }
-        // In config.toml: [[hooks.Event]], then [[hooks.Event.hooks]] running our script.
-        var group = 0
-        for (n, l) in lines.enumerated() where l == "[[hooks.\(event)]]" {
-            defer { group += 1 }
-            guard n + 1 < lines.count, let h = lines[(n + 1)...].firstIndex(where: isHeader),
-                  lines[h] == "[[hooks.\(event).hooks]]" else { continue }
-            let body = lines[(h + 1)...].prefix { !isHeader($0) }
-            if body.contains(where: { $0.contains(ours) }) {
-                return text.contains("[hooks.state.\"\(configPath):\(key):\(group):0\"]")
+        // In config.toml: [[hooks.Event]], then a [[hooks.Event.hooks]] running our script.
+        var group = -1, handler = -1
+        var inOurs = false
+        for l in lines {
+            if l == "[[hooks.\(event)]]" { group += 1; handler = -1; inOurs = false }
+            else if l == "[[hooks.\(event).hooks]]" { handler += 1; inOurs = true }
+            else if isHeader(l) { inOurs = false }
+            else if inOurs, l.contains(ours) {
+                return text.contains("[hooks.state.\"\(configPath):\(key):\(group):\(handler)\"]")
             }
         }
         return false

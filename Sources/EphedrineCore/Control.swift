@@ -206,9 +206,10 @@ public struct ControlStatus: Codable, Equatable, Sendable {
 /// Whether to rewrite status.json: at once when the state changes, otherwise
 /// at most every `every` seconds for wording that only follows the clock, so
 /// a 3 s tick doesn't rewrite the file all day.
-public func statusWriteDue(last: ControlStatus?, lastWrite: Date?, next: ControlStatus, now: Date,
+/// `there`: whether the file still exists (someone may have deleted it).
+public func statusWriteDue(last: ControlStatus?, lastWrite: Date?, there: Bool = true, next: ControlStatus, now: Date,
                            every: TimeInterval = 30) -> Bool {
-    guard let last, let lastWrite else { return true }
+    guard there, let last, let lastWrite else { return true }
     if !next.sameState(as: last) { return true }
     if next.headline == last.headline && next.detail == last.detail { return false }
     return now.timeIntervalSince(lastWrite) >= every

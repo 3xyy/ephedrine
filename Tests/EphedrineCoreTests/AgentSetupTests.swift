@@ -238,14 +238,14 @@ if (mode === "v2") {
   await finished; await dispose();
 } else {
   // OpenCode 1.19 calls default.server(input); older ones every export, the named one too.
-  const h = mode === "server" ? await mod.default.server({}) : await mod.Ephedrine({});
+  const h = mode === "server" ? await mod.default.server({ directory: "/x/One" }) : await mod.Ephedrine({});
+  if (mode === "server") await mod.default.server({ directory: "/x/Two" });   // a second project, same process
   for (const s of steps) { if (s.hook) await h[s.hook](s.input); else await h.event({ event: s.event }); out.push(snap()); }
 }
 console.log(out.join("\\n"));
 """
 
-private func drivePlugin(_ steps: String, mode: String) throws -> [String] {
-    let home = scratch("ocplug")
+private func drivePlugin(_ steps: String, mode: String, home: String = scratch("ocplug")) throws -> [String] {
     try driver.write(toFile: home + "/drive.mjs", atomically: true, encoding: .utf8)
     try steps.write(toFile: home + "/steps.json", atomically: true, encoding: .utf8)
     let out = run(nodePath!, [home + "/drive.mjs", repo.appendingPathComponent("scripts/opencode-plugin.js").path,
@@ -378,7 +378,7 @@ private func drivePlugin(_ steps: String, mode: String) throws -> [String] {
 // Review 2026-12-21: an odd hooks.json made the whole setup stop before the
 // app was installed. Now Codex is skipped with a note, and the rest goes on.
 @Test func anOddHooksJSONSkipsCodexButNotTheRest() throws {
-    for odd in ["", "// a comment\n{}", "{\"hooks\": null}", "{\"hooks\": []}", "[]"] {
+    for odd in ["", "// a comment\n{}", "{\"hooks\": []}", "[]"] {
         let home = scratch("odd")
         let codex = home + "/.codex"
         try FileManager.default.createDirectory(atPath: codex, withIntermediateDirectories: true)
@@ -478,4 +478,83 @@ private func drivePlugin(_ steps: String, mode: String) throws -> [String] {
         "opencode-m",
         "",
         ""])
+}
+
+// scripts/install_hooks.py has its own tests, for every config a review broke
+// an earlier version with. CI's macOS and the Command Line Tools have Python 3.9.
+@Test func theHookInstallersOwnTestsPass() {
+    let p = Process(), out = Pipe()
+    p.executableURL = URL(fileURLWithPath: "/usr/bin/python3")
+    p.arguments = [repo.appendingPathComponent("Tests/install_hooks_test.py").path]
+    p.environment = ["PATH": "/usr/bin:/bin", "HOME": scratch("py"), "PYTHONDONTWRITEBYTECODE": "1"]
+    p.standardOutput = out; p.standardError = out
+    #expect((try? p.run()) != nil)
+    let text = String(decoding: out.fileHandleForReading.readDataToEndOfFile(), as: UTF8.self)
+    p.waitUntilExit()
+    #expect(p.terminationStatus == 0, "\(text)")
+    #expect(text.contains("Ran 20 tests"))
+}
+
+// Review 2026-12-21: an odd settings.json stopped setup before the app was
+// installed, and uninstall half-way, after the script Claude Code still ran was gone.
+@Test func aSettingsFileThatCantBeEditedStopsNothingElse() throws {
+    let home = scratch("sett")
+    for d in ["/.claude", "/.config/opencode", "/.codex"] {
+        try FileManager.default.createDirectory(atPath: home + d, withIntermediateDirectories: true)
+    }
+    let mine = "{\n  // mine\n  \"model\": \"opus\"\n}\n"
+    try mine.write(toFile: home + "/.claude/settings.json", atomically: true, encoding: .utf8)
+    let out = ephedrine(["agents"], home: home)
+    #expect(out.contains("✗ Claude Code: hooks not added") && out.contains("✓ Codex hooks added") && out.contains("✓ OpenCode plugin added"))
+    #expect(try String(contentsOfFile: home + "/.claude/settings.json", encoding: .utf8) == mine)
+    let gone = ephedrine(["uninstall"], home: home)
+    #expect(gone.contains("✗ Couldn't take the hooks out") && gone.contains("✓ Removed the Codex hooks") && gone.contains("Kept the log"))
+    #expect(FileManager.default.fileExists(atPath: home + "/.claude/ephedrine/hook.sh"))   // still called: it must be there
+}
+
+@Test func codexHooksInstalledFindsOursBesideAnother() {
+    var hooks: [String: Any] = [:]
+    var state = ""
+    for e in codexHookEvents {
+        let key = e.replacingOccurrences(of: "([a-z])([A-Z])", with: "$1_$2", options: .regularExpression).lowercased()
+        hooks[e] = [["hooks": [["command": "bell.sh"], ["command": "/u/.claude/ephedrine/hook.sh x codex"]]]]
+        state += "[hooks.state.\"/h.json:\(key):0:1\"]\ntrusted_hash = \"x\"\n"
+    }
+    let json = String(decoding: try! JSONSerialization.data(withJSONObject: ["hooks": hooks]), as: UTF8.self)
+    #expect(codexHooksInstalled(configTOML: state, hooksJSON: json, hooksPath: "/h.json"))
+    #expect(!codexHooksInstalled(configTOML: state.replacingOccurrences(of: ":0:1", with: ":0:0"), hooksJSON: json, hooksPath: "/h.json"))
+}
+
+@Test(.enabled(if: nodePath != nil, "needs node")) func openCodesBackgroundAgentsGoOnAfterTheParent() throws {
+    let start = """
+    {"type": "session.created", "data": {"sessionID": "k", "parentID": "m"}},
+     {"type": "session.execution.started", "data": {"sessionID": "m"}},
+     {"type": "session.execution.started", "data": {"sessionID": "k"}},
+     {"type": "session.tool.called", "data": {"sessionID": "k", "id": "b1"}},
+    """
+    let kid = "opencode-m~agent-k,opencode-m~agent-k~tool-b1"
+    // The parent finishing leaves a subagent it started in the background at work.
+    #expect(try drivePlugin("[" + start + #"{"type": "session.execution.succeeded", "data": {"sessionID": "m"}},"#
+        + #"{"type": "session.execution.succeeded", "data": {"sessionID": "k"}}]"#, mode: "v2").suffix(3) == [kid, "", ""])
+    // Esc, or the session going, ends them too.
+    #expect(try drivePlugin("[" + start + #"{"type": "session.execution.interrupted", "data": {"sessionID": "m", "reason": "user"}}]"#,
+                            mode: "v2").suffix(2) == ["opencode-m~stopped", ""])
+    #expect(try drivePlugin("[" + start + #"{"type": "session.deleted", "data": {"sessionID": "m"}}]"#, mode: "v2").suffix(2) == ["", ""])
+    // 2.x says which call asks: with two open, that one stands still.
+    let two = #"[{"type": "session.execution.started", "data": {"sessionID": "m"}},"#
+        + #"{"type": "session.tool.called", "data": {"sessionID": "m", "id": "a"}}, {"type": "session.tool.called", "data": {"sessionID": "m", "id": "b"}},"#
+        + #"{"type": "permission.asked", "data": {"id": "p", "sessionID": "m", "source": {"type": "tool", "id": "b"}}}]"#
+    #expect(try drivePlugin(two, mode: "v2").suffix(2) == ["opencode-m,opencode-m~tool-a,opencode-m~wait", ""])
+}
+
+// OpenCode 1.x loads the file once for every project it serves, and can be
+// quit in the middle of a build, which left the two-hour marker behind.
+@Test(.enabled(if: nodePath != nil, "needs node")) func openCodeOneKeepsProjectsApartAndCleansUpWhenItQuits() throws {
+    let home = scratch("ocquit"), dir = home + "/.claude/ephedrine/sessions"
+    let ask = #"{"event": {"type": "permission.asked", "properties": {"id": "p", "sessionID": "m"}}}"#
+    let build = #"{"hook": "tool.execute.before", "input": {"tool": "bash", "sessionID": "m", "callID": "c"}}"#
+    #expect(try drivePlugin("[" + build + "]", mode: "server", home: home).first == "opencode-m,opencode-m~tool-c")
+    #expect(try FileManager.default.contentsOfDirectory(atPath: dir) == [])
+    _ = try drivePlugin("[" + ask + "]", mode: "server", home: home)
+    #expect(try String(contentsOfFile: dir + "/opencode-m~wait", encoding: .utf8).hasSuffix(" question One\n"))
 }

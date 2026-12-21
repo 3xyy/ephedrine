@@ -23,10 +23,15 @@ import Testing
 @Test func toolsThatShareAnAgentsNameAreNotAgents() {
     #expect(codingAgent(args: "/usr/local/bin/copilot svc deploy --name api") == nil)          // AWS Copilot
     #expect(codingAgent(args: "node /opt/homebrew/bin/copilot") == .copilot)                    // GitHub Copilot CLI
+    #expect(codingAgent(args: "/opt/homebrew/bin/copilot --resume") == .copilot)                // Homebrew's is native
+    #expect(codingAgent(args: "copilot") == .copilot)
     #expect(codingAgent(args: "node /opt/homebrew/lib/node_modules/@github/copilot/index.js") == .copilot)
     #expect(codingAgent(args: "/opt/homebrew/bin/goose postgres user=x up") == nil)            // the migration tool
     #expect(codingAgent(args: "/opt/homebrew/bin/goose up") == nil)
     #expect(codingAgent(args: "/opt/homebrew/bin/goose session") == .goose)
+    #expect(codingAgent(args: "goose --debug session") == .goose && codingAgent(args: "goose acp") == .goose)
+    #expect(codingAgent(args: "goose -dir db/run postgres user=x up") == nil && codingAgent(args: "goose -v") == nil)
+    #expect(codingAgent(args: "goose create session sql") == nil)   // a migration called "session"
     #expect(codingAgent(args: "goose") == .goose)
     #expect(codingAgent(ProcText(comm: "/Applications/Codex.app/Contents/MacOS/Codex",
                                  args: "/Applications/Codex.app/Contents/MacOS/Codex")) == nil)

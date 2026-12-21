@@ -173,7 +173,7 @@ public func usageLimitVisible(_ text: String) -> Bool {
 }
 
 private let limitNotice = try! NSRegularExpression(
-    pattern: "^[^a-z0-9\"'“‘`]*(claude )?(you['’]ve (hit|reached) your [a-z0-9' -]{0,24}limit|usage limit reached)")
+    pattern: "^[^a-z0-9\"'“‘`]*(goal paused · )?(claude )?(you['’]ve (hit|reached) your [a-z0-9' -]{0,24}limit|usage limit reached)")
 
 /// True if Claude Code is itself waiting to resume, so there's nothing to type:
 /// "Usage limit reached · continuing automatically at 3am · esc to cancel", and

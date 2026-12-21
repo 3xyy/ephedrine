@@ -192,6 +192,8 @@ final class AppController: NSObject, NSApplicationDelegate, NSMenuDelegate, UNUs
     var waitNotices = WaitNotices()        // which waiting agents were announced
     var shownWaits: Set<String> = []
     var inputClock = InputClock()
+    var lastInputAt = Date.distantPast, lastTerminalInputAt = Date.distantPast
+    var pendingLinks: [(url: URL, from: String)]? = []   // links that started Ephedrine, until it's set up (then nil)
     var codexLimits: [UsageLimit] = []     // Codex's own usage (CodexUsage.swift)
     var codexAskedAt: Date?
     var codexAsking = false
@@ -316,6 +318,11 @@ final class AppController: NSObject, NSApplicationDelegate, NSMenuDelegate, UNUs
         setupWindow.onClose = { [weak self] in self?.settings.setupDone = true }
         if settings.setupDone { fetchUsage() } else { openSetup() }
         evaluate()
+        // macOS hands over a link that started Ephedrine before this runs, when
+        // the lid setup isn't known yet and an old away mode not undone.
+        let links = pendingLinks ?? []
+        pendingLinks = nil
+        for l in links { handleControlURL(l.url, from: l.from) }
     }
 
     func applicationWillTerminate(_ note: Notification) {
@@ -952,7 +959,12 @@ final class AppController: NSObject, NSApplicationDelegate, NSMenuDelegate, UNUs
         }
         let now = Date()
         let touched = inputClock.lastInput(idle: hidIdleSeconds(), uptime: ProcessInfo.processInfo.systemUptime, now: now)
-        let scan = scanSessions(files, now: now, lastInput: touched, leaseFallback: leaseFallback)
+        if touched > lastInputAt {
+            lastInputAt = touched
+            if canHostAgent(bundleID: NSWorkspace.shared.frontmostApplication?.bundleIdentifier) { lastTerminalInputAt = touched }
+        }
+        let scan = scanSessions(files, now: now, lastInput: lastInputAt, lastTerminalInput: lastTerminalInputAt,
+                                leaseFallback: leaseFallback)
         for f in scan.spent { try? fm.removeItem(atPath: "\(stateDir)/\(f)") }
         return scan
     }
@@ -967,7 +979,7 @@ final class AppController: NSObject, NSApplicationDelegate, NSMenuDelegate, UNUs
             UNUserNotificationCenter.current().add(UNNotificationRequest(identifier: "ka_wait_\(w.session)", content: c, trigger: nil))
             shownWaits.insert(w.session)
         }
-        let over = shownWaits.filter { waiting[$0] == nil }
+        let over = shownWaits.filter { waiting[$0].map(\.maybeAnswered) ?? true }
         if !over.isEmpty {   // answered: take the notice away again
             UNUserNotificationCenter.current().removeDeliveredNotifications(withIdentifiers: over.map { "ka_wait_\($0)" })
             shownWaits.subtract(over)
@@ -1471,12 +1483,12 @@ final class AppController: NSObject, NSApplicationDelegate, NSMenuDelegate, UNUs
         let sessions = readSessions()
         if !sessions.live.isEmpty {
             // The last one "working" may only be waiting for you.
-            let working = sessions.live.keys.filter { sessions.waiting[$0] == nil }
-            if working.isEmpty, let w = waitingStatus(Array(sessions.waiting.values)) { return w }
+            let working = sessions.live.keys.filter { sessions.openWaits[$0] == nil }
+            if working.isEmpty, let w = waitingStatus(Array(sessions.openWaits.values)) { return w }
             return workingStatus(sessions: Array(sessions.live.keys))
         }
         if settings.keepAwakeClaudeWorking && claudeWorkingCached { return "Awake, Claude is busy in a terminal" }
-        if let w = waitingStatus(Array(sessions.waiting.values)) { return w }
+        if let w = waitingStatus(Array(sessions.openWaits.values)) { return w }
         if settings.autoResumeLimit && limitWaitPending { return "Awake until a usage limit resets" }
         if settings.autoResumeLimit, let at = limitResumeAts.filter({ $0 > Date() }).min(), !onACPower() {
             return "Usage limit resets \(clockStr(at)); on battery the Mac can sleep instead of waiting"
@@ -1553,7 +1565,7 @@ final class AppController: NSObject, NSApplicationDelegate, NSMenuDelegate, UNUs
         let chips = StatusLines.chips(watts: instantWatts(), batteryPercent: batteryPercent(),
                                       charging: isCharging(), wifi: wifiStatusName())
         var notes: [String] = []
-        for w in readSessions().waiting.values.sorted(by: { $0.since < $1.since }) where w.title != statusText() { notes.append(w.title) }
+        for w in readSessions().openWaits.values.sorted(by: { $0.since < $1.since }) where w.title != statusText() { notes.append(w.title) }
         if batteryText() != nil { notes.append(StatusLines.batteryNote(floor: awakeBatteryFloor(settings.batteryFloor))) }
         let h = heldState
         if let held = StatusLines.held(paused: h.paused, dockerPaused: h.dockerPaused, muted: h.muted,

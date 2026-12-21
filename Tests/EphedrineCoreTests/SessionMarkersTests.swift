@@ -13,8 +13,10 @@ private func m(_ name: String, _ left: Double, written ago: TimeInterval = 0) ->
 private func wait(_ sid: String, _ kind: String, ago: Double, _ folder: String = "Scholr") -> MarkerFile {
     f(sid + "~wait", "\(Int(now.timeIntervalSince1970 - ago)) \(kind) \(folder)", written: ago)
 }
-private func scan(_ files: [MarkerFile], input ago: Double = 9999) -> SessionScan {
-    scanSessions(files, now: now, lastInput: now.addingTimeInterval(-ago), leaseFallback: 300)
+/// `input`: seconds since anything was touched; `terminal`: since that was with a terminal in front.
+private func scan(_ files: [MarkerFile], input ago: Double = 9999, terminal: Double = 9999) -> SessionScan {
+    scanSessions(files, now: now, lastInput: now.addingTimeInterval(-min(ago, terminal)),
+                 lastTerminalInput: now.addingTimeInterval(-terminal), leaseFallback: 300)
 }
 
 @Test func markersCountPerSessionUntilTheyRunOut() {
@@ -45,20 +47,59 @@ private func scan(_ files: [MarkerFile], input ago: Double = 9999) -> SessionSca
     #expect(scan(asked + [m("s1~t0", 6000, written: 700)]).live["s1"] == nil)
 }
 
-// Approving a command fires no hook until it's done. So a permission counts as
-// waiting only while nobody has touched the Mac, and holds for half an hour in
-// case it was given from a phone.
-@Test func aPermissionIsOnlyTrustedWhileNobodyWasThere() {
+// Approving a command fires no hook until it's done. So any input since keeps
+// the session counted as working (a build may be running), and a permission
+// holds for half an hour in case it was given from a phone.
+@Test func aPermissionNeverLetsTheMacSleepUnderAnApprovedBuild() {
     func p(_ ago: Double, input: Double) -> SessionScan {
         scan([m("s1", 100, written: ago), m("s1~t1", 5000, written: ago + 6), wait("s1", "permission", ago: ago)], input: input)
     }
-    #expect(p(100, input: 200).waiting["s1"]?.kind == .permission && p(100, input: 200).live["s1"] != nil)
     #expect(p(1799, input: 1805).live["s1"] != nil)
     #expect(p(1800, input: 1806).live["s1"] == nil)
-    #expect(p(1800, input: 60).waiting.isEmpty && p(1800, input: 60).live["s1"] != nil)   // maybe approved: a build may be running
+    #expect(p(1800, input: 60).live["s1"] != nil)
     // Two calls at once: which one waits isn't known, so neither is dropped.
     let two = scan([m("s1~t1", 5000, written: 2006), m("s1~t2", 5000, written: 2005), wait("s1", "permission", ago: 2000)])
     #expect(two.live["s1"] != nil && two.waiting["s1"] != nil)
+}
+
+// Review 2026-12-21: with any input counting as an answer, moving the mouse in
+// a browser within three seconds of the prompt lost the notice for good.
+@Test func workingInABrowserDoesntHideThatAnAgentWaits() {
+    func p(input: Double, terminal: Double) -> SessionScan {
+        scan([m("s1~t1", 5000, written: 10), wait("s1", "permission", ago: 5)], input: input, terminal: terminal)
+    }
+    var n = WaitNotices()
+    let browsing = p(input: 0, terminal: 30)
+    #expect(browsing.openWaits["s1"] != nil && n.due(browsing.waiting, fullyAwake: true, now: now).count == 1)
+    // Typing in a terminal since may have been the answer: no longer said to wait…
+    let typing = p(input: 0, terminal: 1)
+    #expect(typing.openWaits.isEmpty && typing.waiting["s1"]?.maybeAnswered == true)
+    // …but still told if it wasn't yet: Claude Code only says so while its prompt stands.
+    var late = WaitNotices()
+    #expect(late.due(typing.waiting, fullyAwake: true, now: now).count == 1)
+    // A question is answered by its own hook, never by input.
+    #expect(scan([wait("s1", "question", ago: 5)], terminal: 1).openWaits["s1"] != nil)
+}
+
+// Codex's hook runs as it asks, dated six seconds on. Approved in those six
+// seconds, it was announced as waiting and lost its hold after half an hour.
+@Test func aCodexCommandApprovedAtOnceIsntWaiting() {
+    func c(ago: Double, input: Double) -> SessionScan {
+        scan([m("codex-1~t1", 5000, written: ago + 6), wait("codex-1", "permission", ago: ago)], terminal: input)
+    }
+    var n = WaitNotices()
+    let approved = c(ago: 2, input: 6)      // asked 8 s ago, "y" 2 s later
+    #expect(approved.openWaits.isEmpty && n.due(approved.waiting, fullyAwake: true, now: now).isEmpty)
+    #expect(c(ago: 1810, input: 1814).live["codex-1"] != nil)
+    let unanswered = c(ago: 2, input: 9)    // the last key was before it asked
+    #expect(unanswered.openWaits["codex-1"] != nil && n.due(unanswered.waiting, fullyAwake: true, now: now).count == 1)
+    #expect(c(ago: 1810, input: 1817).live["codex-1"] == nil)
+}
+
+@Test func appsAnAgentIsAnsweredIn() {
+    for id in ["com.apple.Terminal", "com.cmuxterm.app", "com.microsoft.VSCode", "com.todesktop.230313mzl4w4u92", "com.jetbrains.intellij",
+               "com.anthropic.claudefordesktop"] { #expect(canHostAgent(bundleID: id), "\(id)") }
+    for id in ["com.apple.Safari", "com.brave.Browser", "com.spotify.client", nil] { #expect(!canHostAgent(bundleID: id)) }
 }
 
 @Test func waitsThatHaventStartedOrAreOver() {

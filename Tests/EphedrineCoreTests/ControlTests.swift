@@ -70,6 +70,7 @@ private func status(headline: String = "Awake for 41:02 more", away: Bool = fals
 @Test func statusFileIsWrittenOnChangeNotEveryTick() {
     let t0 = Date(timeIntervalSince1970: 1000)
     #expect(statusWriteDue(last: nil, lastWrite: nil, next: status(), now: t0))                      // first one
+    #expect(statusWriteDue(last: status(), lastWrite: t0, there: false, next: status(), now: t0 + 3))   // deleted meanwhile
     #expect(!statusWriteDue(last: status(), lastWrite: t0, next: status(at: 3), now: t0 + 3))        // nothing new
     #expect(!statusWriteDue(last: status(), lastWrite: t0, next: status(headline: "Awake for 41:00 more"), now: t0 + 3))
     #expect(statusWriteDue(last: status(), lastWrite: t0, next: status(headline: "Awake for 40:30 more"), now: t0 + 30))

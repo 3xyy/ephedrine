@@ -13,9 +13,11 @@ OPENCODE_PLUGIN="$HOME/.config/opencode/plugins/ephedrine.js"
 SUDOERS="/etc/sudoers.d/ephedrine"
 
 if [ -d "$ROOT/Ephedrine.app" ]; then            # installed by Homebrew
-    SRC_APP="$ROOT/Ephedrine.app"; SRC_HOOK="$ROOT/libexec/hook.sh"; SRC_PLUGIN="$ROOT/libexec/opencode-plugin.js"
+    SRC_APP="$ROOT/Ephedrine.app"; SRC_HOOK="$ROOT/libexec/hook.sh"
+    SRC_PY="$ROOT/libexec/install_hooks.py"; SRC_PLUGIN="$ROOT/libexec/opencode-plugin.js"
 elif [ -f "$ROOT/Package.swift" ]; then          # running from a clone
-    SRC_APP=""; SRC_HOOK="$ROOT/scripts/hook.sh"; SRC_PLUGIN="$ROOT/scripts/opencode-plugin.js"
+    SRC_APP=""; SRC_HOOK="$ROOT/scripts/hook.sh"
+    SRC_PY="$ROOT/scripts/install_hooks.py"; SRC_PLUGIN="$ROOT/scripts/opencode-plugin.js"
 else
     echo "ephedrine: can't find the app next to $0" >&2; exit 1
 fi
@@ -54,84 +56,20 @@ claude_version() {
     done
 }
 
-# Add (or remove, with "remove") our entries in ~/.claude/settings.json.
-# Other hooks are left alone; a backup is written first.
+# Add our entries to ~/.claude/settings.json, or take them out with "remove"
+# (scripts/install_hooks.py: only ours are touched). Fails, saying why, if the
+# file can't be edited safely; the callers go on with the rest.
 edit_hooks() {
-    command -v python3 >/dev/null || { echo "ephedrine: python3 is needed to edit $SETTINGS (xcode-select --install)" >&2; exit 1; }
-    python3 - "$SETTINGS" "$DATA/hook.sh" "${1:-add}" "$(claude_version)" <<'PY'
-import json, os, shutil, sys
-
-path, hook, mode, version = sys.argv[1:5]
-# PreToolUse gets a 2h lease: one long tool call (a build, a subagent) fires no
-# hooks while it runs. PostToolUse/Stop shorten or clear it right after.
-# SubagentStart/SubagentStop do the same per subagent, so a background agent
-# still running after the main turn's Stop keeps the session busy.
-# Keep this list in step with claudeHookEvents (Sources/EphedrineCore/Setup.swift).
-wanted = {
-    "UserPromptSubmit": f"{hook} busy 300",
-    "PreToolUse":       f"{hook} busy 7200",
-    "PostToolUse":      f"{hook} busy 300",
-    "Stop":             f"{hook} idle",
-    "SessionEnd":       f"{hook} idle",
-    "SubagentStart":    f"{hook} busy 1800",
-    "SubagentStop":     f"{hook} busy 300",
-    "Notification":     f"{hook} wait",
-}
-# Newer events, only where Claude Code knows them: an older one opens every
-# session with a warning about an unknown event. Kept if we can't ask it.
-version = tuple(int(x) for x in version.split(".")) if version else None
-newer = {
-    "PostToolUseFailure": (f"{hook} busy 300", (2, 1, 119)),   # else a failed call's marker stays till the turn ends
-    "Interrupt":          (f"{hook} idle", (2, 1, 335)),       # Esc; else the lease runs out
-}
-matchers = {
-    "PreToolUse": "", "PostToolUse": "", "PostToolUseFailure": "",
-    "Notification": "permission_prompt|elicitation_dialog|elicitation_url_dialog|quota_auto_resume_stale",
-}
-ours = lambda g: any("/.claude/ephedrine/hook.sh" in h.get("command", "") for h in g.get("hooks", []))
-
-data = {}
-if os.path.exists(path):
-    shutil.copy(path, path + ".bak")
-    with open(path) as f:
-        data = json.load(f)
-hooks = data.setdefault("hooks", {})
-for event, (cmd, since) in newer.items():
-    if version >= since if version else any(ours(g) for g in hooks.get(event, [])):
-        wanted[event] = cmd
-for event in list(hooks):
-    hooks[event] = [g for g in hooks[event] if not ours(g)]
-    if not hooks[event]:
-        del hooks[event]
-if mode == "add":
-    for event, cmd in wanted.items():
-        entry = {"hooks": [{"type": "command", "command": cmd}]}
-        if event in matchers:
-            entry["matcher"] = matchers[event]
-        hooks.setdefault(event, []).append(entry)
-if not hooks:
-    del data["hooks"]
-os.makedirs(os.path.dirname(path), exist_ok=True)
-with open(path, "w") as f:
-    json.dump(data, f, indent=2)
-    f.write("\n")
-PY
+    have_python "$SETTINGS" || return 1
+    python3 -I "$SRC_PY" claude "${1:-add}" "$SETTINGS" "$DATA/hook.sh" "$(claude_version)"
 }
 
-# Codex (0.179+) runs the same hook script: same events and fields as Claude
-# Code, plus Interrupt for Esc. Codex reads hooks from ~/.codex/hooks.json or
-# config.toml, and warns on every start when one user has both, so ours go in
-# hooks.json if it's there (cmux puts its own there and keeps ours, tested
-# with cmux's installer), else in config.toml. Either way they need the trust
-# Codex asks for, or they wait for a review in /hooks: in config.toml, by key
-# "<file>:<event>:<group>:<handler>", the sha256 of the compact, key-sorted JSON
-# {"event_name", "hooks": [handler]} (codex-rs hooks/src/engine/discovery.rs
-# hook_hash, config fingerprint.rs). That state goes in config.toml after a
-# "# ephedrine-codex-hooks" comment. No end marker: Codex adds new tables
-# after the last one, so anything between two markers could be Codex's own;
-# our entries are found by content (our script, our hashes) instead. Groups
-# count per event in each file, so ours come after any already there; if one
-# before ours goes away, run `ephedrine agents` again (the app notices).
+have_python() {
+    python3 -c '' >/dev/null 2>&1 && return 0
+    echo "ephedrine: python3 is needed to edit $1 (xcode-select --install)" >&2
+    return 1
+}
+
 # OpenCode: on PATH or where its installer puts it. EPHEDRINE_OPENCODE is for the tests.
 opencode_bin() {
     for c in "${EPHEDRINE_OPENCODE:-}" "$(command -v opencode 2>/dev/null || true)" "$HOME/.opencode/bin/opencode"; do
@@ -174,163 +112,10 @@ codex_has_hooks() {
     grep -Eq '^hooks[[:space:]]+[a-z]+[[:space:]]+true' <<<"$out"
 }
 
+# The same for Codex: hooks.json or config.toml, and the trust Codex asks for.
 codex_hooks() {
-    command -v python3 >/dev/null || { echo "ephedrine: python3 is needed to edit $CODEX_CONFIG" >&2; exit 1; }
-    python3 - "$CODEX_CONFIG" "$DATA/hook.sh" "${1:-add}" "${@:2}" <<'PY'
-import hashlib, json, os, re, shutil, sys
-
-path, hook, mode = sys.argv[1], sys.argv[2], sys.argv[3]
-hooks_json = os.path.join(os.path.dirname(path), "hooks.json")
-MARK = "# ephedrine-codex-hooks"   # also the start of 1.3.5's "begin"/"end" lines
-OURS = "/.claude/ephedrine/hook.sh"
-# Event, its config key, the command's arguments, timeout (Codex caps
-# SessionEnd and Interrupt at 3 s, and hashes the capped value). Keep in step
-# with codexHookEvents (Sources/EphedrineCore/Setup.swift).
-wanted = [
-    ("UserPromptSubmit", "user_prompt_submit", "busy 300 codex", 10),
-    ("PreToolUse",       "pre_tool_use",       "busy 7200 codex", 10),
-    ("PostToolUse",      "post_tool_use",      "busy 300 codex", 10),
-    ("PermissionRequest", "permission_request", "wait codex", 10),
-    ("Stop",             "stop",               "idle codex", 10),
-    ("SessionEnd",       "session_end",        "idle codex", 3),
-    ("Interrupt",        "interrupt",          "idle codex", 3),
-    ("SubagentStart",    "subagent_start",     "busy 1800 codex", 10),
-    ("SubagentStop",     "subagent_stop",      "busy 300 codex", 10),
-]
-
-def trust_hash(event_key, command, timeout):
-    identity = {"event_name": event_key,
-                "hooks": [{"async": False, "command": command, "timeout": timeout, "type": "command"}]}
-    text = json.dumps(identity, sort_keys=True, separators=(",", ":"), ensure_ascii=False)
-    return "sha256:" + hashlib.sha256(text.encode()).hexdigest()
-
-if mode == "hash":   # for the tests: ephedrine codex-hook-hash <event_key> <command> <timeout>
-    print(trust_hash(sys.argv[4], sys.argv[5], int(sys.argv[6]))); sys.exit(0)
-
-def toml_str(s):
-    return '"' + s.replace("\\", "\\\\").replace('"', '\\"') + '"'
-
-def backup(f):
-    if os.path.exists(f):
-        shutil.copy(f, f + ".ephedrine-bak")
-
-# Every hash we may have written for this hook script (1.3.5 builds used a
-# 10 s timeout for SessionEnd and Interrupt at first), to know our trust entries.
-ours_hashes = {trust_hash(key, f"{hook} {args}", t) for _, key, args, _ in wanted for t in (3, 10)}
-
-HEADER = re.compile(r'^\s*(\[\[?)\s*([^\[\]]+?)\s*(\]\]?)\s*(#.*)?$')
-
-def chunks(text):
-    """The file as [header, lines] pieces: a table header and the lines after it."""
-    out = [[None, []]]
-    for line in text.split("\n"):
-        if HEADER.match(line):
-            out.append([line, []])
-        else:
-            out[-1][1].append(line)
-    return out
-
-def name(header):
-    m = HEADER.match(header or "")
-    return (m.group(1), m.group(2).replace(" ", "")) if m else (None, None)
-
-def without_ours(text):
-    """The file with our tables taken out, found by what's in them, never by
-    position: Codex writes new tables (an MCP server, a folder's trust) after
-    the last one, which can be one of ours, and those must stay."""
-    cs = chunks(text)
-    keep = []
-    i = 0
-    while i < len(cs):
-        header, body = cs[i]
-        kind, n = name(header)
-        body_text = "\n".join(body)
-        # [[hooks.Event]] with nothing in it, then [[hooks.Event.hooks]] running our script.
-        if kind == "[[" and n.startswith("hooks.") and not body_text.strip() and i + 1 < len(cs):
-            k2, n2 = name(cs[i + 1][0])
-            if k2 == "[[" and n2 == n + ".hooks" and OURS in "\n".join(cs[i + 1][1]):
-                i += 2
-                continue
-        if kind == "[" and n.startswith("hooks.state."):
-            m = re.search(r'trusted_hash\s*=\s*"([^"]+)"', body_text)
-            if m and m.group(1) in ours_hashes:
-                i += 1
-                continue
-        keep.append([header, [l for l in body if not l.strip().startswith(MARK)]])
-        i += 1
-    lines = []
-    for header, body in keep:
-        if header is not None:
-            lines.append(header)
-        lines += body
-    out = "\n".join(lines)
-    out = re.sub(r"\n{3,}", "\n\n", out).strip("\n")
-    return out + "\n" if out else ""
-
-class Refused(Exception):
-    pass
-
-def read_hooks_json():
-    if not os.path.exists(hooks_json):
-        return None
-    try:
-        with open(hooks_json) as f:
-            data = json.load(f)
-    except Exception:
-        raise Refused(f"{hooks_json} isn't plain JSON, so it was left alone")
-    if not isinstance(data, dict) or not isinstance(data.get("hooks", {}), dict) \
-            or not all(isinstance(g, list) for g in data.get("hooks", {}).values()):
-        raise Refused(f"{hooks_json} isn't laid out the way Codex writes it, so it was left alone")
-    data.setdefault("hooks", {})
-    return data
-
-def is_ours(group):
-    return isinstance(group, dict) and any(
-        isinstance(h, dict) and OURS in str(h.get("command") or "") for h in (group.get("hooks") or []))
-
-try:
-    data = read_hooks_json()
-except Refused as e:
-    print(f"ephedrine: {e}. No Codex hooks were added.", file=sys.stderr)
-    sys.exit(3)
-
-text = without_ours(open(path).read() if os.path.exists(path) else "")
-if data is not None:
-    events = data["hooks"]
-    for event in list(events):
-        events[event] = [g for g in events[event] if not is_ours(g)]
-        if not events[event]:
-            del events[event]
-
-if mode == "add":
-    lines = [MARK + " (written by `ephedrine setup`, which finds its own entries by what's in them)"]
-    state = []
-    for event, key, args, timeout in wanted:
-        command = f"{hook} {args}"
-        handler = {"type": "command", "command": command, "timeout": timeout}
-        if data is not None:
-            group = len(data["hooks"].get(event, []))
-            data["hooks"].setdefault(event, []).append({"hooks": [handler]})
-            source = hooks_json
-        else:
-            group = len(re.findall(r'^\s*\[\[\s*hooks\.(?:"' + event + '"|' + event + r')\s*\]\]\s*$', text, flags=re.M))
-            lines += ["", f"[[hooks.{event}]]", f"[[hooks.{event}.hooks]]", 'type = "command"',
-                      f"command = {toml_str(command)}", f"timeout = {timeout}"]
-            source = path
-        state += ["", f"[hooks.state.{toml_str(f'{source}:{key}:{group}:0')}]",
-                  f"trusted_hash = {toml_str(trust_hash(key, command, timeout))}"]
-    text = (text + "\n" if text else "") + "\n".join(lines + state) + "\n"
-
-backup(path)
-os.makedirs(os.path.dirname(path), exist_ok=True)
-with open(path, "w") as f:
-    f.write(text)
-if data is not None:
-    backup(hooks_json)
-    with open(hooks_json, "w") as f:
-        json.dump(data, f, indent=2)
-        f.write("\n")
-PY
+    have_python "$CODEX_CONFIG" || return 1
+    python3 -I "$SRC_PY" codex "${1:-add}" "$CODEX_CONFIG" "$DATA/hook.sh" "$(codex_bin || true)"
 }
 
 # Add the agents' hooks: Claude Code always, Codex and OpenCode if they're there.
@@ -338,8 +123,11 @@ cmd_agents() {
     mkdir -p "$DATA/sessions"
     cp "$SRC_HOOK" "$DATA/hook.sh"
     chmod +x "$DATA/hook.sh"
-    edit_hooks add
-    echo "✓ Claude Code hooks added to $SETTINGS (backup: settings.json.bak)"
+    if edit_hooks add; then
+        echo "✓ Claude Code hooks added to $SETTINGS (your version without them: settings.json.ephedrine-bak)"
+    else
+        echo "✗ Claude Code: hooks not added (see above). Fix that and run: ephedrine agents"
+    fi
     if [ -d "$(dirname "$CODEX_CONFIG")" ] || codex_bin >/dev/null; then
         if ! codex_has_hooks; then
             echo "  Codex: skipped, this Codex has no hooks (needs 0.179 or later on PATH: codex features list)"
@@ -401,13 +189,19 @@ cmd_uninstall() {
     fi
     rm -rf "$APP"
     echo "✓ Removed $APP"
-    if [ -f "$SETTINGS" ]; then edit_hooks remove; echo "✓ Removed the hooks from $SETTINGS"; fi
-    if [ -f "$CODEX_CONFIG" ] && grep -q "ephedrine-codex-hooks" "$CODEX_CONFIG"; then
+    local still_hooked=""
+    if [ -f "$SETTINGS" ]; then
+        if edit_hooks remove; then echo "✓ Removed the hooks from $SETTINGS"
+        else still_hooked=1; echo "✗ Couldn't take the hooks out of $SETTINGS (see above): remove the entries that run $DATA/hook.sh"; fi
+    fi
+    if grep -qs -e "ephedrine-codex-hooks" -e "/.claude/ephedrine/hook.sh" "$CODEX_CONFIG" "$(dirname "$CODEX_CONFIG")/hooks.json"; then
         if codex_hooks remove; then echo "✓ Removed the Codex hooks from $CODEX_CONFIG"
-        else echo "  Couldn't take the Codex hooks out (see above)"; fi
+        else still_hooked=1; echo "✗ Couldn't take the Codex hooks out (see above): remove the entries that run $DATA/hook.sh"; fi
     fi
     if [ -f "$OPENCODE_PLUGIN" ]; then rm -f "$OPENCODE_PLUGIN"; echo "✓ Removed the OpenCode plugin"; fi
-    rm -rf "$DATA/hook.sh" "$DATA/sessions"
+    # A hook that's still in someone's config must find its script, or every tool call complains.
+    [ -n "$still_hooked" ] || rm -f "${DATA:?}/hook.sh"
+    rm -rf "${DATA:?}/sessions"
     # The app normally does this on quit; make sure sleep isn't left disabled.
     if [ -f "$DATA/lid-sleep-disabled" ]; then
         sudo -n /usr/bin/pmset -a disablesleep 0 2>/dev/null && rm -f "$DATA/lid-sleep-disabled"
@@ -454,7 +248,7 @@ cmd_version() {
 case "${1:-}" in
     setup)              cmd_setup ;;
     agents)             cmd_agents ;;
-    codex-hook-hash)    shift; codex_hooks hash "$@" ;;   # for the tests
+    codex-hook-hash)    shift; python3 -I "$SRC_PY" codex-hash "$@" ;;   # for the tests
     uninstall)          cmd_uninstall ;;
     status)             cmd_status ;;
     logs)               tail -n 50 -F "$DATA/ephedrine.log" ;;

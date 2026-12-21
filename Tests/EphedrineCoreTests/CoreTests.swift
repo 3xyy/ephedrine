@@ -1692,6 +1692,8 @@ private func awaySleeps(_ a: inout AwaySleep, from: TimeInterval, to: TimeInterv
 
 @Test func noPaceWithoutAWindowOrAReset() {
     let now = Date(timeIntervalSince1970: 1_000_000)
+    let short = UsageLimit(key: "x", label: "", percent: 5, resetsAt: now.addingTimeInterval(600), window: 1800)
+    #expect(usagePace(short, now: now)?.nowText == "Now: 20 min of 30 min")
     #expect(usagePace(UsageLimit(key: "session", label: "", percent: 5, resetsAt: nil), now: now) == nil)
     #expect(usagePace(UsageLimit(key: "mystery", label: "", percent: 5, resetsAt: now.addingTimeInterval(60)), now: now) == nil)
     #expect(usagePace(UsageLimit(key: "session", label: "", percent: 5, resetsAt: now.addingTimeInterval(-60)), now: now) == nil)
@@ -1706,7 +1708,8 @@ private func awaySleeps(_ a: inout AwaySleep, from: TimeInterval, to: TimeInterv
     for notice in ["∷ Usage limit reached · set to continue automatically at 7:30pm",
                    "  ⎿  You've hit your 5-hour limit · resets 1:40am (America/Los_Angeles)",
                    "You’ve reached your weekly limit · resets 3am",
-                   "Claude usage limit reached. Your limit will reset at 3am"] {
+                   "Claude usage limit reached. Your limit will reset at 3am",
+                   "∷ Goal paused · usage limit reached · continues automatically when it resets"] {
         #expect(usageLimitVisible("⏺ Working on it\n" + notice + "\n\n❯ "), "\(notice)")
     }
     for talk in ["⏺ The new wording is \"Usage limit reached · set to continue automatically at 9:40am\".",
