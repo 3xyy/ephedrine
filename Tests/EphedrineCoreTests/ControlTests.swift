@@ -58,6 +58,11 @@ private func status(headline: String = "Awake for 41:02 more", away: Bool = fals
     let text = String(decoding: data, as: UTF8.self)
     #expect(text.contains("\"until\" : \"1970-01-01T01:00:00Z\""))
     #expect(text.contains("\"workingAgents\" : [\n    \"Codex\"\n  ]"))
+    // Empty ones are written as null, not left out.
+    var idle = s; idle.stayAwake = nil; idle.detail = nil
+    let idleText = String(decoding: idle.encoded(), as: UTF8.self)
+    #expect(idleText.contains("\"stayAwake\" : null") && idleText.contains("\"detail\" : null"))
+    #expect(ControlStatus.decode(idle.encoded()) == idle)
 }
 
 @Test func statusFileIsWrittenOnChangeNotEveryTick() {

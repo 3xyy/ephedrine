@@ -114,6 +114,22 @@ public struct ControlStatus: Codable, Equatable, Sendable {
         self.workingSessions = workingSessions; self.workingAgents = workingAgents; self.updatedAt = updatedAt
     }
 
+    private enum CodingKeys: String, CodingKey {
+        case format, version, pid, enabled, keepingAwake, headline, detail, stayAwake, away, workingSessions, workingAgents, updatedAt
+    }
+
+    /// Every key, always: an empty `detail` or `stayAwake` is written as null
+    /// (Codable would leave it out), so readers see one fixed shape.
+    public func encode(to encoder: Encoder) throws {
+        var c = encoder.container(keyedBy: CodingKeys.self)
+        try c.encode(format, forKey: .format); try c.encode(version, forKey: .version); try c.encode(pid, forKey: .pid)
+        try c.encode(enabled, forKey: .enabled); try c.encode(keepingAwake, forKey: .keepingAwake)
+        try c.encode(headline, forKey: .headline); try c.encode(detail, forKey: .detail)
+        try c.encode(stayAwake, forKey: .stayAwake); try c.encode(away, forKey: .away)
+        try c.encode(workingSessions, forKey: .workingSessions); try c.encode(workingAgents, forKey: .workingAgents)
+        try c.encode(updatedAt, forKey: .updatedAt)
+    }
+
     public func encoded() -> Data {
         let e = JSONEncoder()
         e.outputFormatting = [.prettyPrinted, .sortedKeys]

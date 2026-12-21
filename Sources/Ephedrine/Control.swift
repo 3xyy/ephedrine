@@ -16,8 +16,9 @@ extension AppController {
     /// Which app opened the link, from the Apple Event that carried it, for the log.
     private func linkSender() -> String {
         guard let pid = NSAppleEventManager.shared().currentAppleEvent?
-                .attributeDescriptor(forKeyword: AEKeyword(keySenderPIDAttr))?.int32Value, pid > 0,
-              let app = NSRunningApplication(processIdentifier: pid) else { return "unknown app" }
+                .attributeDescriptor(forKeyword: AEKeyword(keySenderPIDAttr))?.int32Value,
+              pid > 0 else { return "unknown app" }
+        guard let app = NSRunningApplication(processIdentifier: pid) else { return "pid \(pid)" }   // `open` has exited by now
         return app.bundleIdentifier ?? app.localizedName ?? "pid \(pid)"
     }
 
