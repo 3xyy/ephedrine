@@ -1,5 +1,6 @@
 #!/bin/bash
-# ephedrine: set up or remove the Ephedrine menu bar app and its Claude Code hooks.
+# ephedrine: set up or remove the Ephedrine menu bar app and its Claude Code hooks
+# (and the Codex hooks and OpenCode plugin, for those agents).
 set -euo pipefail
 
 BUNDLE_ID="io.github.3xyy.ephedrine"
@@ -7,12 +8,14 @@ ROOT="$(cd "$(dirname "$(realpath "$0")")/.." && pwd)"   # Homebrew prefix, or a
 APP="$HOME/Applications/Ephedrine.app"
 DATA="$HOME/.claude/ephedrine"
 SETTINGS="$HOME/.claude/settings.json"
+CODEX_CONFIG="${CODEX_HOME:-$HOME/.codex}/config.toml"
+OPENCODE_PLUGIN="$HOME/.config/opencode/plugins/ephedrine.js"
 SUDOERS="/etc/sudoers.d/ephedrine"
 
 if [ -d "$ROOT/Ephedrine.app" ]; then            # installed by Homebrew
-    SRC_APP="$ROOT/Ephedrine.app"; SRC_HOOK="$ROOT/libexec/hook.sh"
+    SRC_APP="$ROOT/Ephedrine.app"; SRC_HOOK="$ROOT/libexec/hook.sh"; SRC_PLUGIN="$ROOT/libexec/opencode-plugin.js"
 elif [ -f "$ROOT/Package.swift" ]; then          # running from a clone
-    SRC_APP=""; SRC_HOOK="$ROOT/scripts/hook.sh"
+    SRC_APP=""; SRC_HOOK="$ROOT/scripts/hook.sh"; SRC_PLUGIN="$ROOT/scripts/opencode-plugin.js"
 else
     echo "ephedrine: can't find the app next to $0" >&2; exit 1
 fi
@@ -23,6 +26,8 @@ usage: ephedrine <command>
 
   setup       install the app in ~/Applications, add the Claude Code hooks, start it
               (run it again after \`brew upgrade ephedrine\`)
+  agents      only add the hooks: Claude Code's, Codex's, and the OpenCode plugin
+              (Codex and OpenCode only if they're installed)
   uninstall   remove the app and the hooks (keeps the log and your settings)
   status      what's installed and running
   logs        follow the log
@@ -87,12 +92,125 @@ with open(path, "w") as f:
 PY
 }
 
-cmd_setup() {
+# Codex (0.179+) runs the same hook script: same events and fields as Claude
+# Code, plus Interrupt for Esc. Codex reads hooks from ~/.codex/hooks.json or
+# config.toml, and warns on every start when one user has both, so ours go in
+# hooks.json if it's there (cmux puts its own there and keeps ours, tested
+# with cmux's installer), else in config.toml. Either way they need the trust
+# Codex asks for, or they wait for a review in /hooks: in config.toml, by key
+# "<file>:<event>:<group>:<handler>", the sha256 of the compact, key-sorted JSON
+# {"event_name", "hooks": [handler]} (codex-rs hooks/src/engine/discovery.rs
+# hook_hash, config fingerprint.rs). That state lives in our block of
+# config.toml. Groups count per event in each file, so ours come after any
+# already there; if one before ours goes away, run `ephedrine agents` again
+# (the app's setup check notices).
+codex_hooks() {
+    command -v python3 >/dev/null || { echo "ephedrine: python3 is needed to edit $CODEX_CONFIG" >&2; exit 1; }
+    python3 - "$CODEX_CONFIG" "$DATA/hook.sh" "${1:-add}" "${@:2}" <<'PY'
+import hashlib, json, os, re, shutil, sys
+
+path, hook, mode = sys.argv[1], sys.argv[2], sys.argv[3]
+hooks_json = os.path.join(os.path.dirname(path), "hooks.json")
+BEGIN, END = "# ephedrine-codex-hooks begin", "# ephedrine-codex-hooks end"
+OURS = "/.claude/ephedrine/hook.sh"
+# Event, its config key, the command's arguments, timeout (Codex caps
+# SessionEnd and Interrupt at 3 s, and hashes the capped value). Keep in step
+# with codexHookEvents (Sources/EphedrineCore/Setup.swift).
+wanted = [
+    ("UserPromptSubmit", "user_prompt_submit", "busy 300 codex", 10),
+    ("PreToolUse",       "pre_tool_use",       "busy 7200 codex", 10),
+    ("PostToolUse",      "post_tool_use",      "busy 300 codex", 10),
+    ("Stop",             "stop",               "idle codex", 10),
+    ("SessionEnd",       "session_end",        "idle codex", 3),
+    ("Interrupt",        "interrupt",          "idle codex", 3),
+    ("SubagentStart",    "subagent_start",     "busy 1800 codex", 10),
+    ("SubagentStop",     "subagent_stop",      "busy 300 codex", 10),
+]
+
+def trust_hash(event_key, command, timeout):
+    identity = {"event_name": event_key,
+                "hooks": [{"async": False, "command": command, "timeout": timeout, "type": "command"}]}
+    text = json.dumps(identity, sort_keys=True, separators=(",", ":"), ensure_ascii=False)
+    return "sha256:" + hashlib.sha256(text.encode()).hexdigest()
+
+if mode == "hash":   # for the tests: ephedrine codex-hook-hash <event_key> <command> <timeout>
+    print(trust_hash(sys.argv[4], sys.argv[5], int(sys.argv[6]))); sys.exit(0)
+
+def toml_str(s):
+    return '"' + s.replace("\\", "\\\\").replace('"', '\\"') + '"'
+
+def backup(f):
+    if os.path.exists(f):
+        shutil.copy(f, f + ".ephedrine-bak")
+
+text = open(path).read() if os.path.exists(path) else ""
+# Drop our old block (and the blank line before it).
+text = re.sub(r"\n?" + re.escape(BEGIN) + r".*?" + re.escape(END) + r"\n?", "\n", text, flags=re.S)
+text = text.rstrip("\n") + "\n" if text.strip() else ""
+
+data = None
+if os.path.exists(hooks_json):
+    with open(hooks_json) as f:
+        data = json.load(f)
+    events = data.setdefault("hooks", {})
+    for event in list(events):
+        events[event] = [g for g in events[event]
+                         if not any(OURS in h.get("command", "") for h in g.get("hooks", []))]
+        if not events[event]:
+            del events[event]
+
+if mode == "add":
+    lines = [BEGIN + " (written by `ephedrine setup`, which rewrites it)"]
+    state = []
+    for event, key, args, timeout in wanted:
+        command = f"{hook} {args}"
+        handler = {"type": "command", "command": command, "timeout": timeout}
+        if data is not None:
+            group = len(data["hooks"].get(event, []))
+            data["hooks"].setdefault(event, []).append({"hooks": [handler]})
+            source = hooks_json
+        else:
+            group = len(re.findall(r'^\s*\[\[\s*hooks\.(?:"' + event + '"|' + event + r')\s*\]\]\s*$', text, flags=re.M))
+            lines += ["", f"[[hooks.{event}]]", f"[[hooks.{event}.hooks]]", 'type = "command"',
+                      f"command = {toml_str(command)}", f"timeout = {timeout}"]
+            source = path
+        state += ["", f"[hooks.state.{toml_str(f'{source}:{key}:{group}:0')}]",
+                  f"trusted_hash = {toml_str(trust_hash(key, command, timeout))}"]
+    lines += state + [END]
+    text = (text + "\n" if text else "") + "\n".join(lines) + "\n"
+
+backup(path)
+os.makedirs(os.path.dirname(path), exist_ok=True)
+with open(path, "w") as f:
+    f.write(text)
+if data is not None:
+    backup(hooks_json)
+    with open(hooks_json, "w") as f:
+        json.dump(data, f, indent=2)
+        f.write("\n")
+PY
+}
+
+# Add the agents' hooks: Claude Code always, Codex and OpenCode if they're there.
+cmd_agents() {
     mkdir -p "$DATA/sessions"
     cp "$SRC_HOOK" "$DATA/hook.sh"
     chmod +x "$DATA/hook.sh"
     edit_hooks add
     echo "✓ Claude Code hooks added to $SETTINGS (backup: settings.json.bak)"
+    if [ -d "$(dirname "$CODEX_CONFIG")" ] || command -v codex >/dev/null; then
+        codex_hooks add
+        echo "✓ Codex hooks added (in $(dirname "$CODEX_CONFIG"), backups end in .ephedrine-bak)"
+    fi
+    if [ -d "$HOME/.config/opencode" ] || command -v opencode >/dev/null; then
+        mkdir -p "$(dirname "$OPENCODE_PLUGIN")"
+        cp "$SRC_PLUGIN" "$OPENCODE_PLUGIN"
+        echo "✓ OpenCode plugin added: $OPENCODE_PLUGIN"
+    fi
+}
+
+cmd_setup() {
+    cmd_agents
 
     quit_app
     mkdir -p "$HOME/Applications"
@@ -106,7 +224,7 @@ cmd_setup() {
     open "$APP"
     echo "✓ Started. Look for the mug in the menu bar."
     echo
-    echo "Claude Code sessions that are already open pick up the hooks after a restart."
+    echo "Claude Code, Codex and OpenCode sessions that are already open pick up the hooks after a restart."
     echo "Optional: Settings → Lid closed lets it keep working with the lid shut."
 }
 
@@ -127,6 +245,10 @@ cmd_uninstall() {
     rm -rf "$APP"
     echo "✓ Removed $APP"
     if [ -f "$SETTINGS" ]; then edit_hooks remove; echo "✓ Removed the hooks from $SETTINGS"; fi
+    if [ -f "$CODEX_CONFIG" ] && grep -q "ephedrine-codex-hooks begin" "$CODEX_CONFIG"; then
+        codex_hooks remove; echo "✓ Removed the Codex hooks from $CODEX_CONFIG"
+    fi
+    if [ -f "$OPENCODE_PLUGIN" ]; then rm -f "$OPENCODE_PLUGIN"; echo "✓ Removed the OpenCode plugin"; fi
     rm -rf "$DATA/hook.sh" "$DATA/sessions"
     # The app normally does this on quit; make sure sleep isn't left disabled.
     if [ -f "$DATA/lid-sleep-disabled" ]; then
@@ -158,6 +280,10 @@ cmd_status() {
         if grep -q '"SubagentStop"' "$SETTINGS"; then echo "hooks:     installed"
         else echo "hooks:     out of date, background agents go unseen (run: ephedrine setup)"; fi
     else echo "hooks:     missing (run: ephedrine setup)"; fi
+    if [ -f "$CODEX_CONFIG" ] && grep -q "ephedrine-codex-hooks begin" "$CODEX_CONFIG"; then echo "codex:     hooks installed"
+    elif command -v codex >/dev/null; then echo "codex:     no hooks (run: ephedrine agents)"; fi
+    if [ -f "$OPENCODE_PLUGIN" ]; then echo "opencode:  plugin installed"
+    elif command -v opencode >/dev/null; then echo "opencode:  no plugin (run: ephedrine agents)"; fi
     if [ -f "$SUDOERS" ]; then echo "lid mode:  set up"; else echo "lid mode:  not set up"; fi
 }
 
@@ -169,6 +295,8 @@ cmd_version() {
 
 case "${1:-}" in
     setup)              cmd_setup ;;
+    agents)             cmd_agents ;;
+    codex-hook-hash)    shift; codex_hooks hash "$@" ;;   # for the tests
     uninstall)          cmd_uninstall ;;
     status)             cmd_status ;;
     logs)               tail -n 50 -F "$DATA/ephedrine.log" ;;

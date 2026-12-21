@@ -1,0 +1,201 @@
+// ephedrine-opencode-plugin v1
+// Tells Ephedrine (the menu bar app that keeps a Mac awake while coding agents
+// work) when an OpenCode session is busy, the same way its Claude Code and
+// Codex hooks do: a marker file per session in ~/.claude/ephedrine/sessions
+// holding the time it runs out. Busy writes or renews it, idle removes it.
+// Installed by `ephedrine setup` / `ephedrine agents`, which overwrite it.
+//
+//   opencode-<session>               the session is working (short lease, renewed)
+//   opencode-<session>~tool-<call>   one running tool call (long lease)
+//   opencode-<parent>~agent-<child>  a subagent's session, under its parent's
+//                                    name so its end isn't "a session finished"
+
+import * as fs from "node:fs";
+import * as os from "node:os";
+import * as path from "node:path";
+
+const DIR = path.join(os.homedir(), ".claude", "ephedrine", "sessions");
+const SHORT = 600;    // a turn generating; renewed while its events keep coming
+const TOOL = 7200;    // one tool call, which can run a long build without events
+const written = new Map();   // marker name -> expiry we last wrote
+const parents = new Map();   // child session -> parent session
+const busy = new Set();      // marker names (sessions) we hold busy
+
+const clean = (s) => String(s).replace(/[^A-Za-z0-9._-]/g, "");
+const now = () => Math.floor(Date.now() / 1000);
+
+function props(event) {
+  if (!event || typeof event !== "object") return {};
+  return event.properties || event.data || {};   // V1 delivered `properties`, V2 `data`
+}
+
+function first(...values) {
+  for (const v of values) if (typeof v === "string" && v.trim()) return v.trim();
+  return null;
+}
+
+function sessionOf(event) {
+  const p = props(event);
+  return first(p.sessionID, p.sessionId, p.session_id, p.info && p.info.sessionID,
+               p.part && p.part.sessionID, p.session && p.session.id,
+               event && event.sessionID, event && event.sessionId);
+}
+
+// The marker for a session: its own, or under its parent for a subagent's.
+function base(sid) {
+  const parent = parents.get(sid);
+  return parent ? `opencode-${clean(parent)}~agent-${clean(sid)}` : `opencode-${clean(sid)}`;
+}
+
+function write(name, lease) {
+  const expiry = now() + lease;
+  const prev = written.get(name);
+  if (prev && prev >= expiry - 30) return;   // renewed in the last 30 s: no need to write again
+  try {
+    fs.mkdirSync(DIR, { recursive: true });
+    fs.writeFileSync(path.join(DIR, name), `${expiry}\n`);
+    written.set(name, expiry);
+  } catch (_) {}
+}
+
+function remove(name) {
+  written.delete(name);
+  try { fs.unlinkSync(path.join(DIR, name)); } catch (_) {}
+}
+
+function markBusy(sid) {
+  if (!sid) return;
+  const name = base(sid);
+  busy.add(name);
+  write(name, SHORT);
+}
+
+function markIdle(sid) {
+  if (!sid) return;
+  const name = base(sid);
+  busy.delete(name);
+  remove(name);
+  // Its tool calls end with it, and a session's own end takes its subagents along.
+  let files = [];
+  try { files = fs.readdirSync(DIR); } catch (_) {}
+  for (const f of files) {
+    if (f.startsWith(`${name}~tool-`)) remove(f);
+    if (!parents.has(sid) && f.startsWith(`opencode-${clean(sid)}~`)) remove(f);
+  }
+}
+
+function toolStart(sid, call) {
+  if (!sid) return;
+  markBusy(sid);
+  write(`${base(sid)}~tool-${clean(call || "call")}`, TOOL);
+}
+
+function toolEnd(sid, call) {
+  if (!sid) return;
+  remove(`${base(sid)}~tool-${clean(call || "call")}`);
+  if (busy.has(base(sid))) write(base(sid), SHORT);
+}
+
+function statusType(status) {
+  if (typeof status === "string") return status.trim().toLowerCase();
+  if (!status || typeof status !== "object") return null;
+  return (first(status.type, status.status, status.state) || "").toLowerCase() || null;
+}
+
+// OpenCode reports Esc and a context overflow through session.error without
+// ending the turn; the idle that follows ends it.
+const NOT_THE_END = new Set(["MessageAbortedError", "ContextOverflowError"]);
+
+function handle(event) {
+  if (!event || typeof event !== "object") return;
+  const p = props(event);
+  const sid = sessionOf(event);
+  switch (event.type) {
+    case "session.created":
+    case "session.updated": {
+      const info = p.info || {};
+      if (info.id && info.parentID) parents.set(info.id, info.parentID);    // 1.x
+      if (p.sessionID && p.parentID) parents.set(p.sessionID, p.parentID);  // 2.x
+      if (event.type === "session.updated" && info.time && info.time.archived) markIdle(info.id);
+      return;
+    }
+    case "session.status": {
+      const t = statusType(p.status);
+      if (t === "busy" || t === "retry") markBusy(sid);
+      else if (t === "idle") markIdle(sid);
+      return;
+    }
+    case "session.execution.started":
+    case "session.next.prompted":
+    case "session.step.started":
+      markBusy(sid);
+      return;
+    case "session.idle":
+    case "session.execution.succeeded":
+    case "session.execution.interrupted":
+    case "session.execution.failed":
+    case "session.deleted":
+      markIdle(sid || (p.info && p.info.id));
+      return;
+    case "session.error":
+      if (!NOT_THE_END.has(p.error && p.error.name)) markIdle(sid);
+      return;
+    case "session.tool.called":
+    case "session.tool.input.started":
+      toolStart(sid, first(p.callID, p.callId, p.toolCallID, p.id));
+      return;
+    case "session.tool.success":
+    case "session.tool.failed":
+      toolEnd(sid, first(p.callID, p.callId, p.toolCallID, p.id));
+      return;
+    case "message.part.updated": {
+      // V1: a tool part's state says when the call runs and ends.
+      const part = p.part || {};
+      if (part.type === "tool" && part.state) {
+        const s = part.sessionID || sid;
+        if (part.state.status === "running") toolStart(s, part.callID);
+        else if (part.state.status === "completed" || part.state.status === "error") toolEnd(s, part.callID);
+      }
+      if (sid && busy.has(base(sid))) write(base(sid), SHORT);   // still going: renew
+      return;
+    }
+    default:
+      if (sid && busy.has(base(sid))) write(base(sid), SHORT);
+  }
+}
+
+const hooks = () => ({
+  event: async ({ event }) => { try { handle(event?.event || event); } catch (_) {} },
+  "tool.execute.before": async (input) => { try { toolStart(input?.sessionID, input?.callID); } catch (_) {} },
+  "tool.execute.after": async (input) => { try { toolEnd(input?.sessionID, input?.callID); } catch (_) {} },
+});
+
+// OpenCode 2.x loads `export default {id, setup}` and calls setup(api) once per
+// scope; events come from api.event.subscribe() (checked against 2.6.5: an
+// object with only server() is loaded but never called). 1.x calls the named
+// export instead. Each subscribes once; markers written twice are harmless.
+const LOADED = Symbol.for("ephedrine.opencode.loaded");
+
+export const Ephedrine = async () => {
+  if (globalThis[LOADED]) return {};
+  globalThis[LOADED] = true;
+  return hooks();
+};
+
+export default {
+  id: "ephedrine",
+  setup(api) {
+    const controller = new AbortController();
+    const task = (async () => {
+      try {
+        for await (const event of api.event.subscribe({ signal: controller.signal })) {
+          try { handle(event); } catch (_) {}
+        }
+      } catch (_) {}
+    })();
+    return async () => {
+      controller.abort();
+      await task;
+    };
+  },
+};

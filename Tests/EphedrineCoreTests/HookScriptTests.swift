@@ -55,6 +55,29 @@ private func markers(_ home: String) -> Set<String> {
     #expect(markers(home) == ["s2~agent-a2"])
 }
 
+// Codex 0.179 has the same hooks and fields; its markers carry "codex-" so
+// the app can say whose session is working.
+@Test func anotherAgentsMarkersCarryItsName() {
+    let home = scratchHome()
+    hook(home, ["busy", "300", "codex"], #"{"session_id":"019b","hook_event_name":"UserPromptSubmit","turn_id":"1"}"#)
+    hook(home, ["busy", "7200", "codex"], #"{"session_id":"019b","hook_event_name":"PreToolUse","tool_use_id":"call_1"}"#)
+    hook(home, ["busy", "300"], #"{"session_id":"s1","hook_event_name":"UserPromptSubmit"}"#)
+    #expect(markers(home) == ["codex-019b", "codex-019b~call_1", "s1"])
+    #expect(expiry(home, "codex-019b~call_1") - Date().timeIntervalSince1970 > 7000)
+    hook(home, ["idle", "codex"], #"{"session_id":"019b","hook_event_name":"Stop"}"#)
+    #expect(markers(home) == ["s1"])   // Claude's session with the same name scheme is untouched
+}
+
+// Esc in Codex fires Interrupt: the turn is over, its agents with it.
+@Test func codexInterruptClearsEverything() {
+    let home = scratchHome()
+    hook(home, ["busy", "1800", "codex"], #"{"session_id":"019b","hook_event_name":"SubagentStart","agent_id":"a1"}"#)
+    hook(home, ["busy", "7200", "codex"], #"{"session_id":"019b","hook_event_name":"PreToolUse","tool_use_id":"call_1"}"#)
+    #expect(markers(home) == ["codex-019b~agent-a1", "codex-019b~call_1"])
+    hook(home, ["idle", "codex"], #"{"session_id":"019b","hook_event_name":"Interrupt","turn_id":"1"}"#)
+    #expect(markers(home).isEmpty)
+}
+
 private func expiry(_ home: String, _ marker: String) -> Double {
     let text = (try? String(contentsOfFile: home + "/.claude/ephedrine/sessions/" + marker, encoding: .utf8)) ?? ""
     return Double(text.trimmingCharacters(in: .whitespacesAndNewlines)) ?? 0

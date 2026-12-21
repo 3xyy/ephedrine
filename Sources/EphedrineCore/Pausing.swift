@@ -78,15 +78,15 @@ public func descendants(of roots: [Int32], in procs: [ProcEntry]) -> [ProcEntry]
     return out
 }
 
-/// Pids whose command line mentions Claude, from `ps -axo pid=,args=` lines
-/// (the same test interactiveShellRunningCommand uses). A stray match only
-/// means less pausing.
+/// Pids whose command line mentions Claude or is another coding agent, from
+/// `ps -axo pid=,args=` lines (the same test interactiveShellRunningCommand
+/// uses). A stray match only means less pausing.
 public func claudePids(psLines: [String]) -> Set<Int32> {
     var out = Set<Int32>()
     for line in psLines {
         let parts = line.trimmingCharacters(in: .whitespaces).split(separator: " ", maxSplits: 1, omittingEmptySubsequences: true)
         guard parts.count == 2, let pid = Int32(parts[0]) else { continue }
-        if parts[1].lowercased().contains("claude") { out.insert(pid) }
+        if parts[1].lowercased().contains("claude") || codingAgent(args: String(parts[1])) != nil { out.insert(pid) }
     }
     return out
 }

@@ -11,13 +11,18 @@ public func interactiveShellRunningCommand(psLines: [String]) -> Bool {
 
     // Any tty hosting a Claude Code session: its whole subprocess tree (MCP
     // servers, LSPs, spawned tools) shares that tty, so exclude the tty entirely.
+    // The same for any other coding agent (Codex, OpenCode, Aider…): an idle
+    // OpenCode TUI counted as a running command and held the Mac on battery
+    // an hour at a time (Dec 2026). Agents are judged by their hooks or the
+    // "agents" detector instead.
     var claudeTtys = Set<String>()
     for line in psLines {
         let p = line.split(separator: " ", omittingEmptySubsequences: true).map(String.init)
         guard p.count >= 4 else { continue }
         let tty = p[0]
         if tty == "??" || tty == "?" { continue }
-        if p[3...].joined(separator: " ").lowercased().contains("claude") { claudeTtys.insert(tty) }
+        let cmd = p[3...].joined(separator: " ")
+        if cmd.lowercased().contains("claude") || codingAgent(args: cmd) != nil { claudeTtys.insert(tty) }
     }
 
     for line in psLines {

@@ -132,8 +132,9 @@ private let jobControlShells: Set<String> = ["zsh", "bash", "sh", "fish", "dash"
 public func isJobControlShell(_ comm: String) -> Bool { jobControlShells.contains(baseName(comm)) }
 
 /// What a battery pause stops, in the order stopRecorded wants (it stops back
-/// to front and resumes front to back): every Claude Code process with all it
-/// runs, parents first, then the shells sessions run in. A shell has to be
+/// to front and resumes front to back): every coding agent's process (Claude
+/// Code, Codex, OpenCode… see codingAgent) with all it runs, parents first,
+/// then the shells sessions run in. A shell has to be
 /// stopped before its foreground job and resumed after it: zsh that sees its
 /// job stop prints "suspended", takes the terminal back, and the job dies on
 /// resume (tested 2026-10-21; stopped shell-first, vim got every key typed
@@ -144,7 +145,7 @@ public func claudePausePlan(procs: [ProcEntry], info: [Int32: ProcText], selfPID
     spared.insert(selfPID)
     for p in procs where info[p.pid].map({ baseName($0.comm) == "caffeinate" }) ?? false { spared.insert(p.pid) }
     let walkable = procs.filter { $0.pid > 1 && !spared.contains($0.pid) }
-    let roots = walkable.filter { info[$0.pid].map(isClaudeCode) ?? false }
+    let roots = walkable.filter { info[$0.pid].map { codingAgent($0) != nil } ?? false }
     let tree = descendants(of: roots.map(\.pid), in: walkable)
     let inTree = Set(tree.map(\.pid))
     let byPID = Dictionary(walkable.map { ($0.pid, $0) }, uniquingKeysWith: { a, _ in a })

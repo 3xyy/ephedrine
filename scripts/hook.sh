@@ -1,7 +1,10 @@
 #!/bin/sh
-# Ephedrine hook. Claude Code calls this to signal busy/idle per session.
-#   hook.sh busy <lease_seconds>   -> mark busy until now+lease
-#   hook.sh idle                   -> mark session finished (remove its markers)
+# Ephedrine hook. Claude Code (and Codex, which has the same hooks and the
+# same event fields) calls this to signal busy/idle per session.
+#   hook.sh busy <lease_seconds> [agent]  -> mark busy until now+lease
+#   hook.sh idle [agent]                  -> mark session finished (remove its markers)
+# [agent] names another agent ("codex"): its markers are "<agent>-<sid>", so
+# the app can tell whose sessions are working. Claude Code's have no prefix.
 #
 # Each marker file holds an expiry epoch (now + lease). The Ephedrine menu-bar
 # app treats the session as busy while any of its markers is live. A SHORT
@@ -22,13 +25,18 @@
 # Stop (the main turn ended) removes the session's markers but not its agents':
 # a *background* agent keeps working after the main turn ends, and on
 # 2026-10-20 one still generating looked finished, so the Mac slept with the lid
-# shut. SessionEnd removes them all.
+# shut. SessionEnd removes them all, and so does Codex's Interrupt (Esc), which
+# Claude Code has no hook for.
 
 dir="$HOME/.claude/ephedrine/sessions"
 mkdir -p "$dir"
 
 action="$1"
-lease="${2:-300}"
+case "$action" in
+    busy) lease="${2:-300}"; agent="${3:-}" ;;
+    *)    lease=300; agent="${2:-}" ;;
+esac
+agent=$(printf '%s' "$agent" | tr -cd 'a-z')
 input=$(cat)
 
 # Top-level JSON fields via plutil (a sed match could hit the same key inside
@@ -44,6 +52,7 @@ clean() { tr -cd 'A-Za-z0-9._-'; }
 
 sid=$(field session_id | clean)
 [ -z "$sid" ] && sid="default"
+[ -n "$agent" ] && sid="$agent-$sid"
 event=$(field hook_event_name)
 tid=$(field tool_use_id | clean)
 aid=$(field agent_id | clean)

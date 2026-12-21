@@ -37,3 +37,50 @@ public func claudeHooksInstalled(settingsJSON: String?) -> Bool {
         }
     }
 }
+
+/// The Codex events `ephedrine agents` hooks (scripts/ephedrine, codex_hooks):
+/// Claude Code's set plus Interrupt, which Codex fires on Esc.
+public let codexHookEvents = ["UserPromptSubmit", "PreToolUse", "PostToolUse", "Stop", "SessionEnd", "Interrupt",
+                              "SubagentStart", "SubagentStop"]
+
+/// Codex's own key for each hook event (hook_event_key_label in codex-rs).
+private let codexEventKeys = ["UserPromptSubmit": "user_prompt_submit", "PreToolUse": "pre_tool_use",
+                              "PostToolUse": "post_tool_use", "Stop": "stop", "SessionEnd": "session_end",
+                              "Interrupt": "interrupt", "SubagentStart": "subagent_start", "SubagentStop": "subagent_stop"]
+
+/// Whether Codex runs our hook on every event in codexHookEvents: each one is
+/// in ~/.codex/hooks.json (or, without that file, in our block of config.toml),
+/// and our block trusts it at the place it's at now. Codex trusts a hook by
+/// its position ("<file>:<event>:<group>:0"), so if a group before ours went
+/// away, ours moved up, isn't trusted any more, and never runs.
+public func codexHooksInstalled(configTOML: String?, hooksJSON: String? = nil,
+                                configPath: String = "", hooksPath: String = "") -> Bool {
+    guard let text = configTOML,
+          let begin = text.range(of: "# ephedrine-codex-hooks begin"),
+          let end = text.range(of: "# ephedrine-codex-hooks end", range: begin.upperBound..<text.endIndex) else { return false }
+    let block = text[begin.upperBound..<end.lowerBound]
+    let ours = "/.claude/ephedrine/hook.sh"
+    var jsonEvents: [String: Any] = [:]
+    if let data = hooksJSON?.data(using: .utf8),
+       let root = try? JSONSerialization.jsonObject(with: data) as? [String: Any] {
+        jsonEvents = root["hooks"] as? [String: Any] ?? [:]
+    }
+    return codexHookEvents.allSatisfy { event in
+        let key = codexEventKeys[event] ?? event
+        let groups = jsonEvents[event] as? [[String: Any]] ?? []
+        if let i = groups.firstIndex(where: { g in
+            (g["hooks"] as? [[String: Any]] ?? []).contains { ($0["command"] as? String)?.contains(ours) == true }
+        }) {
+            return block.contains("[hooks.state.\"\(hooksPath):\(key):\(i):0\"]")
+        }
+        // In config.toml: after every group of that event above our block.
+        guard block.contains("[[hooks.\(event)]]"), block.contains(ours) else { return false }
+        let before = text[..<begin.lowerBound].components(separatedBy: "[[hooks.\(event)]]").count - 1
+        return block.contains("[hooks.state.\"\(configPath):\(key):\(before):0\"]")
+    }
+}
+
+/// Whether the OpenCode plugin file is ours (~/.config/opencode/plugins/ephedrine.js).
+public func opencodePluginInstalled(pluginJS: String?) -> Bool {
+    pluginJS?.hasPrefix("// ephedrine-opencode-plugin") == true
+}
