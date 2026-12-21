@@ -75,7 +75,7 @@ private func markers(_ home: String) -> Set<String> {
     hook(home, ["busy", "7200", "codex"], #"{"session_id":"019b","hook_event_name":"PreToolUse","tool_use_id":"call_1"}"#)
     #expect(markers(home) == ["codex-019b~agent-a1", "codex-019b~call_1"])
     hook(home, ["idle", "codex"], #"{"session_id":"019b","hook_event_name":"Interrupt","turn_id":"1"}"#)
-    #expect(markers(home).isEmpty)
+    #expect(markers(home) == ["codex-019b~stopped"])   // only the note that it was stopped, not finished
 }
 
 private func expiry(_ home: String, _ marker: String) -> Double {
@@ -94,7 +94,7 @@ private func expiry(_ home: String, _ marker: String) -> Double {
     try? "1".write(toFile: home + "/.claude/ephedrine/sessions/s1~agent-a1", atomically: true, encoding: .utf8)
     hook(home, ["busy", "7200"], #"{"session_id":"s1","hook_event_name":"PreToolUse","tool_use_id":"t9","agent_id":"a1"}"#)
     #expect(expiry(home, "s1~agent-a1") >= before + 1800 - 1)
-    #expect(markers(home).contains("s1~t9"))
+    #expect(markers(home).contains("s1~sub-t9"))
 }
 
 @Test func aMissingFieldIsEmptyWherePlutilPrintsItsErrorOnStdout() throws {
@@ -108,4 +108,78 @@ private func expiry(_ home: String, _ marker: String) -> Double {
     hook(home, ["busy", "300"], #"{"session_id":"s1","hook_event_name":"UserPromptSubmit"}"#, plutil: fake)
     hook(home, ["busy", "7200"], #"{"session_id":"s1","hook_event_name":"PreToolUse","tool_use_id":"t1"}"#, plutil: fake)
     #expect(markers(home) == ["s1", "s1~t1"])
+}
+
+private func contents(_ home: String, _ marker: String) -> String {
+    ((try? String(contentsOfFile: home + "/.claude/ephedrine/sessions/" + marker, encoding: .utf8)) ?? "")
+        .trimmingCharacters(in: .whitespacesAndNewlines)
+}
+
+// The events below are the ones a real Claude Code 2.1.354 session fired on
+// 2026-12-21 (a scripted terminal: a question, an approved command, Esc twice).
+@Test func aQuestionIsMarkedAsWaitingUntilItsAnswer() {
+    let home = scratchHome()
+    hook(home, ["busy", "300"], #"{"session_id":"s1","hook_event_name":"UserPromptSubmit"}"#)
+    hook(home, ["busy", "7200"], #"{"session_id":"s1","hook_event_name":"PreToolUse","tool_name":"AskUserQuestion","tool_use_id":"t1"}"#)
+    #expect(markers(home) == ["s1", "s1~ask-t1"])
+    hook(home, ["wait"], #"{"session_id":"s1","hook_event_name":"Notification","notification_type":"permission_prompt","message":"Claude needs your permission","cwd":"/Users/x/My Docs/Scholr"}"#)
+    let words = contents(home, "s1~wait").split(separator: " ", maxSplits: 2)
+    #expect(words.count == 3 && words[1] == "question" && words[2] == "Scholr")
+    #expect(abs((Double(words.first ?? "0") ?? 0) - Date().timeIntervalSince1970) < 5)
+    hook(home, ["busy", "300"], #"{"session_id":"s1","hook_event_name":"PostToolUse","tool_name":"AskUserQuestion","tool_use_id":"t1"}"#)
+    #expect(markers(home) == ["s1"])
+}
+
+@Test func aPermissionPromptIsMarkedAsOne() {
+    let home = scratchHome()
+    hook(home, ["busy", "7200"], #"{"session_id":"s1","hook_event_name":"PreToolUse","tool_name":"Bash","tool_use_id":"t1"}"#)
+    hook(home, ["wait"], #"{"session_id":"s1","hook_event_name":"Notification","notification_type":"permission_prompt","cwd":"/"}"#)
+    #expect(contents(home, "s1~wait").hasSuffix(" permission"))   // no folder to name at the root
+    // A subagent at work clears a permission (it may have been its own), not the main turn's question.
+    hook(home, ["busy", "300"], #"{"session_id":"s1","hook_event_name":"PostToolUse","tool_use_id":"t2","agent_id":"a1"}"#)
+    #expect(!markers(home).contains("s1~wait"))
+    hook(home, ["busy", "7200"], #"{"session_id":"s1","hook_event_name":"PreToolUse","tool_name":"ExitPlanMode","tool_use_id":"t3"}"#)
+    hook(home, ["wait"], #"{"session_id":"s1","hook_event_name":"Notification","notification_type":"permission_prompt","cwd":"/x/app"}"#)
+    hook(home, ["busy", "300"], #"{"session_id":"s1","hook_event_name":"PostToolUse","tool_use_id":"t4","agent_id":"a1"}"#)
+    #expect(contents(home, "s1~wait").hasSuffix(" question app"))
+    hook(home, ["idle"], #"{"session_id":"s1","hook_event_name":"Stop"}"#)
+    #expect(markers(home) == ["s1~agent-a1"])
+}
+
+@Test func onlyNoticesThatNeedAnAnswerMark() {
+    let home = scratchHome()
+    for type in ["idle_prompt", "auth_success", "agent_completed", "quota_auto_resume_fired", ""] {
+        hook(home, ["wait"], #"{"session_id":"s1","hook_event_name":"Notification","notification_type":"\#(type)"}"#)
+        #expect(markers(home).isEmpty, "\(type)")
+    }
+    hook(home, ["wait"], #"{"session_id":"s1","hook_event_name":"Notification","notification_type":"quota_auto_resume_stale","cwd":"/x/app"}"#)
+    #expect(contents(home, "s1~wait").hasSuffix(" limit app"))
+    // Codex asks at once; it counts as waiting six seconds later.
+    hook(home, ["wait", "codex"], #"{"session_id":"019b","hook_event_name":"PermissionRequest","tool_name":"shell","cwd":"/x/app"}"#)
+    #expect(expiryWord(home, "codex-019b~wait") - Date().timeIntervalSince1970 > 3)
+}
+
+private func expiryWord(_ home: String, _ marker: String) -> Double {
+    Double(contents(home, marker).split(separator: " ").first ?? "") ?? 0
+}
+
+// Esc: Claude Code 2.1.335 and later say so. The main turn is over; a
+// background agent may go on, so its half-hour marker stays.
+@Test func escEndsTheTurnAndSaysItWasStopped() {
+    let home = scratchHome()
+    hook(home, ["busy", "7200"], #"{"session_id":"s1","hook_event_name":"PreToolUse","tool_name":"Bash","tool_use_id":"t1"}"#)
+    hook(home, ["busy", "7200"], #"{"session_id":"s1","hook_event_name":"PreToolUse","tool_name":"Bash","tool_use_id":"t2","agent_id":"a1"}"#)
+    #expect(markers(home) == ["s1~t1", "s1~sub-t2", "s1~agent-a1"])
+    hook(home, ["idle"], #"{"session_id":"s1","hook_event_name":"Interrupt","source":"user","reason":"stop"}"#)
+    #expect(markers(home) == ["s1~stopped", "s1~agent-a1"])
+    #expect(abs(expiryWord(home, "s1~stopped") - Date().timeIntervalSince1970) < 5)
+    hook(home, ["busy", "300"], #"{"session_id":"s1","hook_event_name":"UserPromptSubmit"}"#)   // the next prompt
+    #expect(markers(home) == ["s1", "s1~agent-a1"])
+}
+
+@Test func aFailedToolCallLeavesNoMarker() {
+    let home = scratchHome()
+    hook(home, ["busy", "7200"], #"{"session_id":"s1","hook_event_name":"PreToolUse","tool_name":"Bash","tool_use_id":"t1"}"#)
+    hook(home, ["busy", "300"], #"{"session_id":"s1","hook_event_name":"PostToolUseFailure","tool_name":"Bash","tool_use_id":"t1"}"#)
+    #expect(markers(home) == ["s1"])
 }

@@ -7,25 +7,28 @@ import Foundation
 /// The moments Ephedrine can mark with a sound. Each has its own choice in
 /// Settings › Sounds; "" means none.
 public enum SoundEvent: String, CaseIterable, Sendable {
-    case sessionDone, allDone, sleepSoon, battery, usage, attention
+    case needsYou, sessionDone, allDone, sleepSoon, battery, usage, attention
 
     public var label: String {
         switch self {
-        case .sessionDone: return "A Claude session finishes"
+        case .needsYou: return "An agent needs you"
+        case .sessionDone: return "A session finishes"
         case .allDone: return "Every session has finished"
         case .sleepSoon: return "About to sleep"
         case .battery: return "Battery limit"
         case .usage: return "Usage limit"
-        case .attention: return "Something needs you"
+        case .attention: return "Something went wrong"
         }
     }
 
     public var detail: String {
         switch self {
+        case .needsYou:
+            return "Claude Code, Codex or OpenCode asked you something or wants permission, and you haven't answered for 6 seconds."
         case .sessionDone:
-            return "One Claude is done with its turn and waiting for you. Turns shorter than \(Int(SessionWatch.minTurn)) seconds stay quiet."
+            return "One agent is done with its turn and waiting for you. Turns shorter than \(Int(SessionWatch.minTurn)) seconds stay quiet."
         case .allDone:
-            return "The last Claude still working is done. Set to None, it sounds like any other session finishing."
+            return "The last agent still working is done. Set to None, it sounds like any other session finishing."
         case .sleepSoon: return "Comes with the notice that the Mac sleeps in a few seconds."
         case .battery: return "The battery reached your limit, or Claude is about to be paused to save it."
         case .usage: return "Your usage passed the alert level. With “Continue after a usage limit resets” on, also when a session hits its limit."
@@ -37,6 +40,7 @@ public enum SoundEvent: String, CaseIterable, Sendable {
     /// One of the sounds that come with macOS.
     public var defaultSound: String {
         switch self {
+        case .needsYou: return "Ping"
         case .sessionDone: return "Glass"
         case .allDone: return ""
         case .sleepSoon: return "Purr"
@@ -93,7 +97,9 @@ public struct SessionWatch {
 
     public init() {}
 
-    public mutating func step(live: [String: TimeInterval], now: Date) -> SessionsFinished? {
+    /// `quiet`: sessions whose markers went because they were interrupted (Esc
+    /// has a hook now) or wait for an answer. Over for the moment, not finished.
+    public mutating func step(live: [String: TimeInterval], quiet: Set<String> = [], now: Date) -> SessionsFinished? {
         defer { lastStep = now }
         if let last = lastStep, now.timeIntervalSince(last) > AwaySleep.gap {
             ended.removeAll()
@@ -110,7 +116,7 @@ public struct SessionWatch {
         }
         for (sid, turn) in working where live[sid] == nil {
             working[sid] = nil
-            if now.timeIntervalSince1970 < turn.expiry { ended[sid] = (turn.start, now) }
+            if now.timeIntervalSince1970 < turn.expiry, !quiet.contains(sid) { ended[sid] = (turn.start, now) }
         }
         for (sid, expiry) in live {
             working[sid] = Turn(start: working[sid]?.start ?? resumed[sid] ?? now, expiry: expiry)

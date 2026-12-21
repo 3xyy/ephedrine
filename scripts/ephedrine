@@ -43,14 +43,25 @@ quit_app() {
     sleep 1
 }
 
+# "2.1.354" from `claude --version`, or nothing. EPHEDRINE_CLAUDE is for the tests.
+claude_version() {
+    local c
+    for c in "${EPHEDRINE_CLAUDE:-}" "$(command -v claude 2>/dev/null || true)" "$HOME/.local/bin/claude"; do
+        if [ -n "$c" ] && [ -x "$c" ]; then
+            "$c" --version 2>/dev/null | grep -Eo '^[0-9]+\.[0-9]+\.[0-9]+' | head -1 || true
+            return 0
+        fi
+    done
+}
+
 # Add (or remove, with "remove") our entries in ~/.claude/settings.json.
 # Other hooks are left alone; a backup is written first.
 edit_hooks() {
     command -v python3 >/dev/null || { echo "ephedrine: python3 is needed to edit $SETTINGS (xcode-select --install)" >&2; exit 1; }
-    python3 - "$SETTINGS" "$DATA/hook.sh" "${1:-add}" <<'PY'
+    python3 - "$SETTINGS" "$DATA/hook.sh" "${1:-add}" "$(claude_version)" <<'PY'
 import json, os, shutil, sys
 
-path, hook, mode = sys.argv[1], sys.argv[2], sys.argv[3]
+path, hook, mode, version = sys.argv[1:5]
 # PreToolUse gets a 2h lease: one long tool call (a build, a subagent) fires no
 # hooks while it runs. PostToolUse/Stop shorten or clear it right after.
 # SubagentStart/SubagentStop do the same per subagent, so a background agent
@@ -64,6 +75,18 @@ wanted = {
     "SessionEnd":       f"{hook} idle",
     "SubagentStart":    f"{hook} busy 1800",
     "SubagentStop":     f"{hook} busy 300",
+    "Notification":     f"{hook} wait",
+}
+# Newer events, only where Claude Code knows them: an older one opens every
+# session with a warning about an unknown event. Kept if we can't ask it.
+version = tuple(int(x) for x in version.split(".")) if version else None
+newer = {
+    "PostToolUseFailure": (f"{hook} busy 300", (2, 1, 119)),   # else a failed call's marker stays till the turn ends
+    "Interrupt":          (f"{hook} idle", (2, 1, 335)),       # Esc; else the lease runs out
+}
+matchers = {
+    "PreToolUse": "", "PostToolUse": "", "PostToolUseFailure": "",
+    "Notification": "permission_prompt|elicitation_dialog|elicitation_url_dialog|quota_auto_resume_stale",
 }
 ours = lambda g: any("/.claude/ephedrine/hook.sh" in h.get("command", "") for h in g.get("hooks", []))
 
@@ -73,6 +96,9 @@ if os.path.exists(path):
     with open(path) as f:
         data = json.load(f)
 hooks = data.setdefault("hooks", {})
+for event, (cmd, since) in newer.items():
+    if version >= since if version else any(ours(g) for g in hooks.get(event, [])):
+        wanted[event] = cmd
 for event in list(hooks):
     hooks[event] = [g for g in hooks[event] if not ours(g)]
     if not hooks[event]:
@@ -80,8 +106,8 @@ for event in list(hooks):
 if mode == "add":
     for event, cmd in wanted.items():
         entry = {"hooks": [{"type": "command", "command": cmd}]}
-        if event in ("PreToolUse", "PostToolUse"):
-            entry["matcher"] = ""
+        if event in matchers:
+            entry["matcher"] = matchers[event]
         hooks.setdefault(event, []).append(entry)
 if not hooks:
     del data["hooks"]
@@ -164,6 +190,7 @@ wanted = [
     ("UserPromptSubmit", "user_prompt_submit", "busy 300 codex", 10),
     ("PreToolUse",       "pre_tool_use",       "busy 7200 codex", 10),
     ("PostToolUse",      "post_tool_use",      "busy 300 codex", 10),
+    ("PermissionRequest", "permission_request", "wait codex", 10),
     ("Stop",             "stop",               "idle codex", 10),
     ("SessionEnd",       "session_end",        "idle codex", 3),
     ("Interrupt",        "interrupt",          "idle codex", 3),
@@ -408,8 +435,8 @@ cmd_status() {
     if [ -d "$APP" ]; then echo "app:       $APP"; else echo "app:       not installed (run: ephedrine setup)"; fi
     if pgrep -xq Ephedrine; then echo "running:   yes"; else echo "running:   no"; fi
     if [ -f "$SETTINGS" ] && grep -q "/.claude/ephedrine/hook.sh" "$SETTINGS"; then
-        if grep -q '"SubagentStop"' "$SETTINGS"; then echo "hooks:     installed"
-        else echo "hooks:     out of date, background agents go unseen (run: ephedrine setup)"; fi
+        if grep -q "/.claude/ephedrine/hook.sh wait" "$SETTINGS"; then echo "hooks:     installed"
+        else echo "hooks:     out of date, an agent waiting for you goes unseen (run: ephedrine setup)"; fi
     else echo "hooks:     missing (run: ephedrine setup)"; fi
     if [ -f "$CODEX_CONFIG" ] && grep -q "ephedrine-codex-hooks" "$CODEX_CONFIG"; then echo "codex:     hooks installed"
     elif command -v codex >/dev/null; then echo "codex:     no hooks (run: ephedrine agents)"; fi

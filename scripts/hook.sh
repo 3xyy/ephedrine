@@ -3,20 +3,30 @@
 # same event fields) calls this to signal busy/idle per session.
 #   hook.sh busy <lease_seconds> [agent]  -> mark busy until now+lease
 #   hook.sh idle [agent]                  -> mark session finished (remove its markers)
+#   hook.sh wait [agent]                  -> the session is waiting for its human
 # [agent] names another agent ("codex"): its markers are "<agent>-<sid>", so
 # the app can tell whose sessions are working. Claude Code's have no prefix.
 #
 # Each marker file holds an expiry epoch (now + lease). The Ephedrine menu-bar
 # app treats the session as busy while any of its markers is live. A SHORT
 # lease covers Claude just generating; a LONG lease covers a running tool.
-# (Claude Code fires no hook on Ctrl-C, so the lease is the recovery mechanism.)
+# (Claude Code before 2.1.335 fires no hook on Esc or Ctrl-C, so there the
+# lease is the recovery mechanism.) Core SessionMarkers.swift reads them.
 #
-#   <sid>          the session (UserPromptSubmit / PostToolUse, short lease)
-#   <sid>~<tool>   one running tool call (PreToolUse, long lease), removed by
-#                  that call's PostToolUse
-#   <sid>~agent-<id>  one running subagent (SubagentStart), removed by its
-#                  SubagentStop. Its own lease, renewed by each of the agent's
-#                  hooks: Esc fires no SubagentStop, so it must run out by itself.
+#   <sid>            the session (UserPromptSubmit / PostToolUse, short lease)
+#   <sid>~<tool>     one running tool call (PreToolUse, long lease), removed by
+#                    that call's PostToolUse or PostToolUseFailure
+#   <sid>~ask-<tool> the same for a call that only asks the human something
+#   <sid>~sub-<tool> the same for a subagent's tool call
+#   <sid>~agent-<id> one running subagent (SubagentStart), removed by its
+#                    SubagentStop. Its own lease, renewed by each of the agent's
+#                    hooks: Esc fires no SubagentStop, so it must run out by itself.
+#   <sid>~wait       "<since> question|permission|limit <folder>": it asked
+#                    something and has no answer. Any later hook of the session
+#                    clears it. Approving a tool fires no hook until the tool is
+#                    done, so the app doesn't trust "permission" for long.
+#   <sid>~stopped    the turn was interrupted (Esc) at this time: it's over but
+#                    not "finished". The app reads it and removes it.
 #
 # Per-call markers matter for subagents: their tool calls carry the parent's
 # session_id, so with one marker per session a subagent's PostToolUse cut the
@@ -25,8 +35,8 @@
 # Stop (the main turn ended) removes the session's markers but not its agents':
 # a *background* agent keeps working after the main turn ends, and on
 # 2026-10-20 one still generating looked finished, so the Mac slept with the lid
-# shut. SessionEnd removes them all, and so does Codex's Interrupt (Esc), which
-# Claude Code has no hook for.
+# shut. Claude Code's Interrupt is the same: it ends the main turn only.
+# SessionEnd removes them all, and so does Codex's Interrupt.
 
 dir="$HOME/.claude/ephedrine/sessions"
 mkdir -p "$dir"
@@ -57,30 +67,75 @@ event=$(field hook_event_name)
 tid=$(field tool_use_id | clean)
 aid=$(field agent_id | clean)
 agent_lease=1800
+now=$(date +%s)
+# This session's markers. ":?" stops the script rather than let an empty name
+# reach a removal below.
+mark="${dir:?}/${sid:?}"
 
 case "$action" in
     busy)
-        expiry=$(( $(date +%s) + lease ))
+        expiry=$(( now + lease ))
+        rm -f "${mark:?}~stopped"
+        # Work goes on, so the wait is over. A subagent at work says nothing
+        # about a question the main turn asked; it may about a permission.
+        if [ -z "$aid" ] || grep -q ' permission' "$mark~wait" 2>/dev/null; then rm -f "${mark:?}~wait"; fi
         # Anything a subagent does renews its marker (SubagentStop removes it below).
         if [ -n "$aid" ] && [ "$event" != "SubagentStop" ]; then
-            echo $(( $(date +%s) + agent_lease )) > "$dir/$sid~agent-$aid"
+            echo $(( now + agent_lease )) > "$mark~agent-$aid"
         fi
         if [ "$event" = "PreToolUse" ] && [ -n "$tid" ]; then
-            echo "$expiry" > "$dir/$sid~$tid"
+            kind=""
+            [ -n "$aid" ] && kind="sub-"
+            case "$(field tool_name)" in AskUserQuestion|ExitPlanMode) kind="ask-" ;; esac
+            echo "$expiry" > "$mark~$kind$tid"
         elif [ "$event" = "SubagentStart" ] && [ -n "$aid" ]; then
             :   # written above
         else
-            [ "$event" = "PostToolUse" ] && [ -n "$tid" ] && rm -f "$dir/$sid~$tid"
-            [ "$event" = "SubagentStop" ] && [ -n "$aid" ] && rm -f "$dir/$sid~agent-$aid"
-            echo "$expiry" > "$dir/$sid"
+            case "$event" in
+                PostToolUse|PostToolUseFailure)
+                    [ -n "$tid" ] && rm -f "${mark:?}~$tid" "${mark:?}~ask-$tid" "${mark:?}~sub-$tid" ;;
+                SubagentStop)
+                    [ -n "$aid" ] && rm -f "${mark:?}~agent-$aid" ;;
+            esac
+            echo "$expiry" > "$mark"
         fi
         ;;
     idle)
-        rm -f "$dir/$sid"
-        for f in "$dir/$sid~"*; do
-            [ "$event" = "Stop" ] && case "$f" in *"~agent-"*) continue ;; esac
-            rm -f "$f"
+        keep_agents=""
+        [ "$event" = "Stop" ] && keep_agents=1
+        if [ "$event" = "Interrupt" ]; then
+            echo "$now" > "$mark~stopped"   # before the markers go, so the app never sees just "gone"
+            [ -z "$agent" ] && keep_agents=1
+        fi
+        rm -f "${mark:?}"
+        for f in "$mark~"*; do
+            case "$f" in
+                *"~stopped") [ "$event" = "Interrupt" ] && continue ;;
+                *"~agent-"*) [ -n "$keep_agents" ] && continue ;;
+            esac
+            rm -f "${f:?}"
         done
+        ;;
+    wait)
+        since=$now
+        kind=permission
+        case "$event" in
+            Notification)
+                case "$(field notification_type)" in
+                    permission_prompt)
+                        # The same notice for a question and a permission: the open call tells them apart.
+                        for f in "$mark~ask-"*; do [ -e "$f" ] && kind=question; done ;;
+                    elicitation_dialog|elicitation_url_dialog) ;;
+                    quota_auto_resume_stale) kind=limit ;;
+                    *) exit 0 ;;
+                esac ;;
+            # Codex says so at once, Claude Code after 6 s without a key: give both the same time to be answered.
+            PermissionRequest) since=$(( now + 6 )) ;;
+        esac
+        folder=$(field cwd | tr -d '[:cntrl:]')
+        folder=$(basename "${folder:-/}" | cut -c1-60)
+        [ "$folder" = "/" ] && folder=""
+        printf '%s %s %s\n' "$since" "$kind" "$folder" > "$mark~wait"
         ;;
 esac
 

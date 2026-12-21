@@ -59,9 +59,17 @@ private func fakeOpenCode(_ home: String, version: String) -> String {
     return path
 }
 
+private func fakeClaude(_ home: String, version: String) -> String {
+    let path = home + "/fake-claude"
+    try? "#!/bin/sh\necho '\(version)'\n".write(toFile: path, atomically: true, encoding: .utf8)
+    chmod(path, 0o755)
+    return path
+}
+
 private func ephedrine(_ args: [String], home: String, codexHooks: Bool = true, codexThere: Bool = true,
-                       opencode: String? = "opencode v2.6.5") -> String {
+                       opencode: String? = "opencode v2.6.5", claude: String? = "2.1.354 (Claude Code)") -> String {
     var env: [String: String] = [:]
+    if let v = claude { env["EPHEDRINE_CLAUDE"] = fakeClaude(home, version: v) }
     if codexThere { env["EPHEDRINE_CODEX"] = fakeCodex(home, hooks: codexHooks) }
     if let v = opencode { env["EPHEDRINE_OPENCODE"] = fakeOpenCode(home, version: v) }
     return run("/bin/bash", [repo.appendingPathComponent("scripts/ephedrine").path] + args, home: home, env: env)
@@ -414,4 +422,26 @@ private func drivePlugin(_ steps: String, mode: String) throws -> [String] {
     try FileManager.default.createDirectory(atPath: home + "/.config/opencode", withIntermediateDirectories: true)
     #expect(ephedrine(["agents"], home: home, opencode: nil).contains("couldn't run it"))
     #expect(!FileManager.default.fileExists(atPath: home + "/.config/opencode/plugins/ephedrine.js"))
+}
+
+// Claude Code opens every session with a warning about a hook event it doesn't
+// know, so Interrupt (2.1.335) and PostToolUseFailure go in by version.
+@Test func newerClaudeEventsGoInOnlyWhereTheyreKnown() throws {
+    func events(_ version: String?, _ home: String) throws -> [String: [[String: Any]]] {
+        ephedrine(["agents"], home: home, claude: version)
+        let root = try JSONSerialization.jsonObject(with: Data(contentsOf: URL(fileURLWithPath: home + "/.claude/settings.json"))) as? [String: Any]
+        return try #require(root?["hooks"] as? [String: [[String: Any]]])
+    }
+    let base = Set(claudeHookEvents)
+    let new = scratch("cc-new")
+    let hooks = try events("2.1.354 (Claude Code)", new)
+    #expect(Set(hooks.keys) == base.union(["Interrupt", "PostToolUseFailure"]))
+    #expect(hooks["Notification"]?.first?["matcher"] as? String
+            == "permission_prompt|elicitation_dialog|elicitation_url_dialog|quota_auto_resume_stale")
+    #expect("\(hooks["Notification"] ?? [])".contains("hook.sh wait") && "\(hooks["Interrupt"] ?? [])".contains("hook.sh idle"))
+    #expect(Set(try events("2.1.334 (Claude Code)", scratch("cc-mid")).keys) == base.union(["PostToolUseFailure"]))
+    #expect(Set(try events("2.1.100 (Claude Code)", scratch("cc-old")).keys) == base)
+    #expect(Set(try events(nil, scratch("cc-none")).keys) == base)              // can't tell: play it safe
+    #expect(Set(try events(nil, new).keys) == base.union(["Interrupt", "PostToolUseFailure"]))   // but keep what's in
+    #expect(Set(try events("2.1.300 (Claude Code)", new).keys) == base.union(["PostToolUseFailure"]))   // went back a version
 }

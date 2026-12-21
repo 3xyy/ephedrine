@@ -19,12 +19,13 @@ public func automationPermission(_ status: Int32) -> AutomationPermission {
 }
 
 /// The Claude Code events `ephedrine setup` hooks (scripts/ephedrine, edit_hooks).
+/// PostToolUseFailure and Interrupt go in too where Claude Code is new enough.
 public let claudeHookEvents = ["UserPromptSubmit", "PreToolUse", "PostToolUse", "Stop", "SessionEnd",
-                               "SubagentStart", "SubagentStop"]
+                               "SubagentStart", "SubagentStop", "Notification"]
 
 /// Whether ~/.claude/settings.json runs our hook script on every event in
-/// claudeHookEvents. A setup from before 1.2.2 has no subagent events, so it
-/// counts as missing and the setup screen offers the command again.
+/// claudeHookEvents. A setup from before 1.3.5 has no Notification hook (1.2.2:
+/// no subagent events), so it counts as missing and the setup screen offers the command again.
 public func claudeHooksInstalled(settingsJSON: String?) -> Bool {
     guard let data = settingsJSON?.data(using: .utf8),
           let root = try? JSONSerialization.jsonObject(with: data) as? [String: Any],
@@ -40,12 +41,12 @@ public func claudeHooksInstalled(settingsJSON: String?) -> Bool {
 
 /// The Codex events `ephedrine agents` hooks (scripts/ephedrine, codex_hooks):
 /// Claude Code's set plus Interrupt, which Codex fires on Esc.
-public let codexHookEvents = ["UserPromptSubmit", "PreToolUse", "PostToolUse", "Stop", "SessionEnd", "Interrupt",
+public let codexHookEvents = ["UserPromptSubmit", "PreToolUse", "PostToolUse", "PermissionRequest", "Stop", "SessionEnd", "Interrupt",
                               "SubagentStart", "SubagentStop"]
 
 /// Codex's own key for each hook event (hook_event_key_label in codex-rs).
 private let codexEventKeys = ["UserPromptSubmit": "user_prompt_submit", "PreToolUse": "pre_tool_use",
-                              "PostToolUse": "post_tool_use", "Stop": "stop", "SessionEnd": "session_end",
+                              "PostToolUse": "post_tool_use", "PermissionRequest": "permission_request", "Stop": "stop", "SessionEnd": "session_end",
                               "Interrupt": "interrupt", "SubagentStart": "subagent_start", "SubagentStop": "subagent_stop"]
 
 /// Whether Codex runs our hook on every event in codexHookEvents: each one is
