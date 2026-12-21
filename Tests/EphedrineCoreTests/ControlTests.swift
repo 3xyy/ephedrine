@@ -1,0 +1,69 @@
+import Testing
+import Foundation
+@testable import EphedrineCore
+
+private func parse(_ s: String) -> Result<ControlCommand, ControlURLError> { parseControlURL(URL(string: s)!) }
+
+@Test func controlRoutes() {
+    #expect(parse("ephedrine://stay-awake") == .success(.stayAwakeIndefinitely))
+    #expect(parse("ephedrine://stay-awake?minutes=30") == .success(.stayAwake(minutes: 30)))
+    #expect(parse("ephedrine://stay-awake/add?minutes=60") == .success(.addStayAwake(minutes: 60)))
+    #expect(parse("ephedrine://stay-awake/off") == .success(.stayAwakeOff))
+    #expect(parse("ephedrine://away/on") == .success(.away(.on)))
+    #expect(parse("ephedrine://away/off") == .success(.away(.off)))
+    #expect(parse("ephedrine://away/toggle") == .success(.away(.toggle)))
+    #expect(parse("ephedrine://keep-awake/off") == .success(.keepAwake(.off)))
+    #expect(parse("ephedrine://settings") == .success(.openSettings))
+    #expect(parse("EPHEDRINE://Stay-Awake/OFF") == .success(.stayAwakeOff))       // case doesn't matter
+    #expect(parse("ephedrine://stay-awake/?minutes=5") == .success(.stayAwake(minutes: 5)))   // trailing slash
+    #expect(parse("ephedrine://stay-awake?minutes=43200") == .success(.stayAwake(minutes: 43200)))
+}
+
+@Test func controlRefusesAnythingElse() {
+    #expect(parse("https://stay-awake") == .failure(.notOurs))
+    #expect(parse("ephedrine://nope") == .failure(.unknownRoute))
+    #expect(parse("ephedrine://") == .failure(.unknownRoute))
+    #expect(parse("ephedrine://away") == .failure(.unknownRoute))               // needs on/off/toggle
+    #expect(parse("ephedrine://away/maybe") == .failure(.unknownRoute))
+    #expect(parse("ephedrine://stay-awake/off/now") == .failure(.unknownRoute))
+    #expect(parse("ephedrine://stay-awake?minutes=0") == .failure(.badMinutes))
+    #expect(parse("ephedrine://stay-awake?minutes=-5") == .failure(.badMinutes))
+    #expect(parse("ephedrine://stay-awake?minutes=43201") == .failure(.badMinutes))
+    #expect(parse("ephedrine://stay-awake?minutes=1.5") == .failure(.badMinutes))
+    #expect(parse("ephedrine://stay-awake?minutes=") == .failure(.badMinutes))
+    #expect(parse("ephedrine://stay-awake?minutes=%D9%A3") == .failure(.badMinutes))   // a non-ASCII digit
+    #expect(parse("ephedrine://stay-awake?minutes=99999999999999999999") == .failure(.badMinutes))
+    #expect(parse("ephedrine://stay-awake/add") == .failure(.badMinutes))
+    #expect(parse("ephedrine://stay-awake?minutes=5&minutes=6") == .failure(.unexpectedQuery))
+    #expect(parse("ephedrine://stay-awake?minutes=5&x=1") == .failure(.unexpectedQuery))
+    #expect(parse("ephedrine://stay-awake/off?minutes=5") == .failure(.unexpectedQuery))
+    #expect(parse("ephedrine://settings?path=/etc") == .failure(.unexpectedQuery))
+    #expect(parse("ephedrine://settings/x") == .failure(.unknownRoute))
+    #expect(parse("ephedrine://user@stay-awake") == .failure(.unexpectedPart))
+    #expect(parse("ephedrine://stay-awake:80") == .failure(.unexpectedPart))
+    #expect(parse("ephedrine://stay-awake#x") == .failure(.unexpectedPart))
+}
+
+private func status(headline: String = "Awake for 41:02 more", away: Bool = false, at t: Double = 0) -> ControlStatus {
+    ControlStatus(version: "1.3.5", pid: 42, enabled: true, keepingAwake: true, headline: headline, detail: nil,
+                  stayAwake: .init(until: Date(timeIntervalSince1970: 3600), indefinite: false), away: away,
+                  workingSessions: 1, workingAgents: ["Codex"], updatedAt: Date(timeIntervalSince1970: t))
+}
+
+@Test func statusFileRoundTrips() {
+    let s = status()
+    let data = s.encoded()
+    #expect(ControlStatus.decode(data) == s)
+    let text = String(decoding: data, as: UTF8.self)
+    #expect(text.contains("\"until\" : \"1970-01-01T01:00:00Z\""))
+    #expect(text.contains("\"workingAgents\" : [\n    \"Codex\"\n  ]"))
+}
+
+@Test func statusFileIsWrittenOnChangeNotEveryTick() {
+    let t0 = Date(timeIntervalSince1970: 1000)
+    #expect(statusWriteDue(last: nil, lastWrite: nil, next: status(), now: t0))                      // first one
+    #expect(!statusWriteDue(last: status(), lastWrite: t0, next: status(at: 3), now: t0 + 3))        // nothing new
+    #expect(!statusWriteDue(last: status(), lastWrite: t0, next: status(headline: "Awake for 41:00 more"), now: t0 + 3))
+    #expect(statusWriteDue(last: status(), lastWrite: t0, next: status(headline: "Awake for 40:30 more"), now: t0 + 30))
+    #expect(statusWriteDue(last: status(), lastWrite: t0, next: status(away: true), now: t0 + 3))    // a real change: now
+}
