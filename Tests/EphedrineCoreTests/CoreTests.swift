@@ -1262,7 +1262,7 @@ private func freshDefaults() -> UserDefaults {
 @Test func settingsDefaultsOnEmptySuite() {
     let s = AppSettings(defaults: freshDefaults())
     #expect(s.enabled && s.finishMode == .sleepIfIdle && s.gracePeriod == 120 && s.graceUseSystem)
-    #expect(s.powerMode == .always && s.detectors.isEmpty && s.usageAlert == 80 && !s.allowDisplaySleep)
+    #expect(s.powerMode == .always && s.detectors == ["agents"] && s.usageAlert == 80 && !s.allowDisplaySleep)
     #expect(s.autoContinueMode == .off && !s.autoResumeLimit && !s.keepAwakeClaudeWorking)
     #expect(s.lidWhileClaude && s.batteryFloor == 20 && s.lidPauseApps && s.awayKeepRunning.isEmpty)
 }
@@ -1280,7 +1280,7 @@ private func freshDefaults() -> UserDefaults {
     d.set(["com.spotify.client"], forKey: "awayKeepRunning")
     let s = AppSettings(defaults: d)
     #expect(!s.enabled && s.finishMode == .alwaysSleep && s.gracePeriod == 30 && !s.graceUseSystem)
-    #expect(s.powerMode == .acOnly && s.detectors == ["ssh", "terminal"] && s.usageAlert == 90 && s.allowDisplaySleep)
+    #expect(s.powerMode == .acOnly && s.detectors == ["ssh", "terminal", "agents"] && s.usageAlert == 90 && s.allowDisplaySleep)
     #expect(s.autoContinueMode == .persistent && s.autoResumeLimit && s.keepAwakeClaudeWorking)
     #expect(!s.lidWhileClaude && s.batteryFloor == 10 && !s.lidPauseApps)
     #expect(s.awayKeepRunning == ["com.spotify.client"])
@@ -1309,7 +1309,18 @@ private func freshDefaults() -> UserDefaults {
     a.batteryFloor = 30
     #expect(changed == ["finishMode", "detectors", "lidBatteryFloor"])
     let b = AppSettings(defaults: d)
-    #expect(b.finishMode == .stayNormal && b.detectors == ["monitor"] && b.batteryFloor == 30)
+    #expect(b.finishMode == .stayNormal && b.detectors == ["monitor", "agents"] && b.batteryFloor == 30)
+}
+
+// The agents detector is added once; someone who turns it off keeps it off.
+@Test func agentsDetectorIsAddedOnce() {
+    let d = freshDefaults()
+    d.set(["terminal"], forKey: "detectors")
+    let a = AppSettings(defaults: d)
+    #expect(a.detectors == ["terminal", "agents"])
+    #expect(d.stringArray(forKey: "detectors").map(Set.init) == ["terminal", "agents"])
+    a.detectors.remove("agents")
+    #expect(AppSettings(defaults: d).detectors == ["terminal"])
 }
 
 // Review focus 5

@@ -37,6 +37,8 @@ I wanted to start a long Claude Code task, close the lid, and come back to finis
 ### Keep awake while Claude works
 
 - Keeps the Mac awake while any Claude Code session is busy, subagents and long tool calls included.
+- Also Codex and OpenCode. Codex has hooks like Claude Code's, so the same setup covers the Codex CLI, the Codex app and T3 Code. OpenCode gets a small plugin. Claude Code inside the Claude desktop app or T3 Code uses Claude Code's own hooks.
+- Other agents (Aider, Gemini CLI, Amp, Cursor Agent, Goose, Copilot CLI and more) count as working while they keep the processor busy. Their terminals no longer count as "a command is running".
 - When the last session finishes, it waits until you've been idle for your display-sleep time, shows a 10 second warning you can cancel, and sleeps the Mac.
 - "Stay awake" (menu bar menu or Settings) keeps the Mac awake for 30 minutes, 1 or 2 hours, or until you turn it off. "Custom..." takes any number of days, hours and minutes, up to 30 days. While a timer runs the menu has Add 30 minutes, Add 1 hour and Add time, and the menu bar counts down as `1:05:00`, or `2d 3h` once it's more than a day. When the timer runs out you get a notification.
 
@@ -99,19 +101,19 @@ brew install 3xyy/tap/ephedrine
 ephedrine setup
 ```
 
-`ephedrine setup` puts the app in `~/Applications`, adds its hooks to `~/.claude/settings.json` (your old file is saved as `settings.json.bak`), and starts it. The first launch opens a setup screen that goes through each permission. Claude Code sessions that were already open need a restart to pick up the hooks.
+`ephedrine setup` puts the app in `~/Applications`, adds its hooks to `~/.claude/settings.json` (your old file is saved as `settings.json.bak`), adds Codex's hooks and OpenCode's plugin if you have them, and starts it. The first launch opens a setup screen that goes through each permission. Claude Code sessions that were already open need a restart to pick up the hooks.
 
 The formula builds from source, so you need macOS 14.4 or later and the Xcode Command Line Tools, which Homebrew already requires.
 
 To update, run `brew upgrade ephedrine`, then `ephedrine setup` again to swap in the new build.
 
-`ephedrine status` shows what's installed, `ephedrine logs` follows the log, and `ephedrine uninstall` removes it.
+`ephedrine status` shows what's installed, `ephedrine agents` adds only the hooks (handy after installing Codex or OpenCode later), `ephedrine logs` follows the log, and `ephedrine uninstall` removes it.
 
 ## Quick start
 
 1. Run the two install commands above.
 2. Go through the setup screen and click only the permissions you want. Nothing is requested until you click its button.
-3. Restart any Claude Code session that was already open, then start a task. The menu card says what is keeping the Mac awake.
+3. Restart any Claude Code (or Codex, or OpenCode) session that was already open, then start a task. The menu card says what is keeping the Mac awake.
 
 Lid-closed mode and the Terminal helpers are optional and live in Settings. The usage meter needs Keychain access to Claude Code's sign-in, and everything else works without it.
 
@@ -137,6 +139,8 @@ The heat setting uses macOS's thermal pressure level (Warm, Hot, Very hot) becau
 ### Knowing Claude is working
 
 Claude Code runs a small hook script when you send a prompt, around every tool call, when a subagent starts and ends, and when it stops. The script keeps a marker file per session in `~/.claude/ephedrine/sessions` holding an expiry time, and the app checks every 3 seconds. A tool call or a subagent gets a two hour lease so a long build or agent can't time out halfway; the next hook shortens it again. A background agent stays counted after the main turn ends, until it finishes. Ctrl-C fires no hook, so a cancelled prompt just expires (or use "Claude is done" in Settings).
+
+Codex fires the same hooks with the same fields, plus one when you press Esc, so it runs the same script and its markers are named `codex-<session>`. `ephedrine agents` adds them to `~/.codex/hooks.json` (or `config.toml` if there's no `hooks.json`) together with the trust entries Codex wants, so you don't have to approve them in `/hooks`. The OpenCode plugin (`~/.config/opencode/plugins/ephedrine.js`) writes `opencode-<session>` markers from OpenCode's own events. For any other agent, Ephedrine adds up the processor time of the agent and everything it started, every 30 seconds, and counts it as working above 5% of one core. An idle agent uses about 2%.
 
 ### Power assertions
 
@@ -258,6 +262,8 @@ Run `ephedrine status`.
 ## Limits
 
 - The Terminal helpers work with Terminal.app and, once connected, cmux. They only see what's on screen. In iTerm, Ghostty or VS Code the hooks still keep the Mac awake, but nothing gets typed.
+- Typing "continue" after an error and usage-limit resume are for Claude Code only. Codex and OpenCode retry on their own.
+- An agent without hooks is judged by processor use, so one waiting a long time on a slow model with nothing on screen moving can look idle.
 - Usage-limit resume answers Claude Code's menu by option label. If the wording changes it leaves the menu alone and says so in the log.
 - Weekly limits are never waited out, so the Mac isn't held awake for days.
 

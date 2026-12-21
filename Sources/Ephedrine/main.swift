@@ -168,6 +168,9 @@ final class AppController: NSObject, NSApplicationDelegate, NSMenuDelegate, UNUs
         Detector(key: "ssh", label: "An SSH session is open",
                  tip: "An outgoing ssh or mosh connection.",
                  check: { ps in processCommMatches(commLines: ps.lines("comm="), names: ["ssh", "mosh-client"]) }),
+        Detector(key: "agents", label: "Another coding agent is working",
+                 tip: "Aider, Gemini CLI, Amp, Cursor Agent, Goose and other agents without Ephedrine's hooks, while they keep the processor busy. Claude Code, Codex and OpenCode report through their hooks instead (ephedrine agents).",
+                 check: { ps in agentProbe.busy(ps) }),
         Detector(key: "transfer", label: "A download or file transfer is running",
                  tip: "curl, wget, rsync, scp, sftp, or aria2c.",
                  check: { ps in processCommMatches(commLines: ps.lines("comm="),
@@ -1239,10 +1242,12 @@ final class AppController: NSObject, NSApplicationDelegate, NSMenuDelegate, UNUs
         var info: [Int32: ProcText] = [:]
         for (pid, c) in comm { info[pid] = ProcText(comm: c, args: args[pid] ?? "") }
         let plan = claudePausePlan(procs: procs, info: info, selfPID: getpid())
-        let sessions = plan.filter { info[$0.pid].map(isClaudeCode) ?? false }.count
+        let agents = plan.compactMap { info[$0.pid].flatMap(codingAgent) }
+        var names: [String] = []
+        for a in agents where !names.contains(a.displayName) { names.append(a.displayName) }
         claudePausedProcesses = stopRecorded(plan.map { PausedProcess(pid: $0.pid, start: $0.start) }, logPrefix: "battery pause: ")
-        logLine(plan.isEmpty ? "battery at \(pct) and you're away: no Claude Code running, sleeping"
-                : "battery at \(pct) and you're away: paused Claude Code (\(sessions) processes of its own, \(claudePausedProcesses.count) in all), sleeping")
+        logLine(plan.isEmpty ? "battery at \(pct) and you're away: no coding agent running, sleeping"
+                : "battery at \(pct) and you're away: paused \(names.joined(separator: ", ")) (\(agents.count) processes of their own, \(claudePausedProcesses.count) in all), sleeping")
     }
 
     /// SIGCONT what pauseClaude stopped, Claude's trees before their shells,
@@ -1259,7 +1264,7 @@ final class AppController: NSObject, NSApplicationDelegate, NSMenuDelegate, UNUs
         claudePausedProcesses.removeAll()
         if pausedProcesses.isEmpty { clearAwayState() } else { persistAwayState() }
         claudeResumedAt = Date()
-        logLine("\(why), resumed Claude Code (\(live.count) processes)")
+        logLine("\(why), resumed the coding agents (\(live.count) processes)")
     }
 
     func heatNotify(_ t: String, _ b: String) {
@@ -1420,8 +1425,8 @@ final class AppController: NSObject, NSApplicationDelegate, NSMenuDelegate, UNUs
         if manualKeepAwake { return "Awake until you turn it off" }
         if let until = keepAwakeUntil { return "Awake for \(fmtCountdown(Int(until.timeIntervalSinceNow))) more" }
         if !settings.enabled { return "Off, macOS sleeps as usual" }
-        let n = activeSessionCount()
-        if n > 0 { return "Awake, Claude is working" + (n > 1 ? " (\(n) sessions)" : "") }
+        let live = Array(liveSessions().keys)
+        if !live.isEmpty { return workingStatus(sessions: live) }
         if settings.keepAwakeClaudeWorking && claudeWorkingCached { return "Awake, Claude is busy in a terminal" }
         if settings.autoResumeLimit && limitWaitPending { return "Awake until a usage limit resets" }
         if settings.autoResumeLimit, let at = limitResumeAts.filter({ $0 > Date() }).min(), !onACPower() {
@@ -1915,6 +1920,18 @@ if CommandLine.arguments.contains("--restore-app-nap") {
 
 // Tries the copy that survives updates on a throwaway item: store, read back, remove.
 // Says whether this Mac's security tool does what "Keep saved passwords across updates" needs.
+// Self-check from a shell: the agents' setup states and what the "agents"
+// detector sees right now (two samples 3 s apart). Prints, exits.
+if CommandLine.arguments.contains("--check-agents") {
+    for s in agentHookStates() { print("\(s.agent.displayName): \(s.state.label)") }
+    print("hooked: " + hookedAgents().map(\.displayName).sorted().joined(separator: ", "))
+    let ps = PSCache()
+    print("terminal command running: \(interactiveShellRunningCommand(psLines: ps.lines("tty=,pgid=,tpgid=,command=")))")
+    let busy = agentProbe.busy(ps)
+    print("other agents busy: " + (busy ? agentProbe.lastBusy.map(\.displayName).joined(separator: ", ") : "none"))
+    exit(0)
+}
+
 if CommandLine.arguments.contains("--check-shared-keychain") {
     let service = "ephedrine-selfcheck", account = "check \(getpid())", secret = "p w\"x\\y'z ü \(UUID().uuidString)"
     var stored = false, readBack = false, gone = false

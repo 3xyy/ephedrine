@@ -27,6 +27,7 @@ final class SetupState: ObservableObject {
     @Published var terminal: AutomationPermission?
     @Published var askingTerminal = false
     @Published var hooks = false
+    @Published var agents: [(agent: CodingAgent, state: AgentHookState)] = []
     @Published var loginChanged = 0
 }
 
@@ -88,6 +89,19 @@ struct SetupView: View {
                                 NSPasteboard.general.setString("ephedrine setup", forType: .string)
                             }
                             .help("Copies “ephedrine setup” to run in Terminal")
+                        }
+                    }
+                    SetupRow(symbol: "person.2", title: "Codex and OpenCode",
+                             detail: "If you use them too: the same command adds hooks to Codex (the CLI, the Codex app and T3 Code) and a plugin to OpenCode, or run “ephedrine agents” for just those. Other agents count while they keep the processor busy.") {
+                        let present = state.agents.filter { $0.state != .absent }
+                        if present.isEmpty { Text("None here").foregroundStyle(.secondary) }
+                        else if present.allSatisfy({ $0.state == .ready }) { Allowed("Installed") }
+                        else {
+                            Button("Copy command") {
+                                NSPasteboard.general.clearContents()
+                                NSPasteboard.general.setString("ephedrine agents", forType: .string)
+                            }
+                            .help("Copies “ephedrine agents” to run in Terminal")
                         }
                     }
                     SetupRow(symbol: "bell.badge", title: "Notifications",
@@ -154,6 +168,7 @@ struct SetupView: View {
         state.notifications = await UNUserNotificationCenter.current().notificationSettings().authorizationStatus
         if !state.askingTerminal { state.terminal = terminalAutomation(ask: false) }
         state.hooks = claudeHooksInstalled(settingsJSON: try? String(contentsOfFile: "\(home)/.claude/settings.json", encoding: .utf8))
+        state.agents = agentHookStates()
     }
 
     /// macOS can only ask about an app that's running, so open Terminal first if needed.

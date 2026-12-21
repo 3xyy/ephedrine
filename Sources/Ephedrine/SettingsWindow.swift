@@ -391,6 +391,27 @@ struct ClaudePane: View {
                 .task { controller.refreshCmux() }
             }
             tmuxCard
+            agentsCard
+        }
+    }
+
+    /// Codex and OpenCode report through hooks like Claude Code's; everything
+    /// else through the "agents" detector. Re-read every second with `now`.
+    private var agentsCard: some View {
+        let states = agentHookStates()
+        let needed = states.contains { $0.state == .needsSetup }
+        return SettingsCard(symbol: "person.2", title: "Other coding agents",
+                            badge: needed ? SettingsBadge("Needs setup", tone: .warn) : nil) {
+            ForEach(states, id: \.agent) { s in
+                SettingsRow(s.agent.displayName, subtitle: s.state.label, warning: s.state == .needsSetup)
+            }
+            SettingsRow("Aider, Gemini CLI, Amp, Cursor Agent and others",
+                        subtitle: "Count as working while they keep the processor busy. Same as “Another coding agent is working” under General.") {
+                Toggle("Other agents", isOn: Binding(get: { settings.detectors.contains("agents") },
+                                                     set: { on in if on { settings.detectors.insert("agents") } else { settings.detectors.remove("agents") } }))
+                    .toggleStyle(ClayToggleStyle())
+            }
+            SettingsNote("“ephedrine setup” (or just “ephedrine agents”) adds hooks to Codex, which covers the Codex CLI, the Codex app and T3 Code, and a plugin to OpenCode. Sessions already open need a restart. The Claude desktop app's Code sessions use Claude Code's own hooks.")
         }
     }
 

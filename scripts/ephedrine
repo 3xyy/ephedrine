@@ -202,7 +202,9 @@ cmd_agents() {
         codex_hooks add
         echo "✓ Codex hooks added (in $(dirname "$CODEX_CONFIG"), backups end in .ephedrine-bak)"
     fi
-    if [ -d "$HOME/.config/opencode" ] || command -v opencode >/dev/null; then
+    if [ ! -f "$SRC_PLUGIN" ]; then
+        echo "  (no OpenCode plugin in this install: $SRC_PLUGIN)"
+    elif [ -d "$HOME/.config/opencode" ] || command -v opencode >/dev/null; then
         mkdir -p "$(dirname "$OPENCODE_PLUGIN")"
         cp "$SRC_PLUGIN" "$OPENCODE_PLUGIN"
         echo "✓ OpenCode plugin added: $OPENCODE_PLUGIN"

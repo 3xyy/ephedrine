@@ -88,7 +88,16 @@ public final class AppSettings: ObservableObject {
         gracePeriod = defaults.object(forKey: "gracePeriod") as? Double ?? 120
         graceUseSystem = bool("graceUseSystem", true)
         powerMode = defaults.string(forKey: "powerMode").flatMap(PowerMode.init(rawValue:)) ?? .always
-        detectors = Set(defaults.stringArray(forKey: "detectors") ?? [])
+        var detectorKeys = Set(defaults.stringArray(forKey: "detectors") ?? [])
+        // "Another coding agent is working" (1.3.5) starts on, once, for everyone:
+        // an agent without hooks would otherwise have the Mac sleep under it.
+        // Turned off, it stays off.
+        if !defaults.bool(forKey: "agentsDetectorAdded") {
+            detectorKeys.insert("agents")
+            defaults.set(true, forKey: "agentsDetectorAdded")
+            defaults.set(detectorKeys.sorted(), forKey: "detectors")
+        }
+        detectors = detectorKeys
         usageAlert = defaults.object(forKey: "usageAlert") as? Int ?? 80
         allowDisplaySleep = bool("allowDisplaySleep", false)
         autoContinueMode = defaults.string(forKey: "autoContinueMode").flatMap(AutoContinueMode.init(rawValue:))

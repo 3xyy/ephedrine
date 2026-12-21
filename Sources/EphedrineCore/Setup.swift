@@ -84,3 +84,16 @@ public func codexHooksInstalled(configTOML: String?, hooksJSON: String? = nil,
 public func opencodePluginInstalled(pluginJS: String?) -> Bool {
     pluginJS?.hasPrefix("// ephedrine-opencode-plugin") == true
 }
+
+/// Where another agent's hooks stand: not on this Mac, there without ours, or set up.
+public enum AgentHookState: Equatable, Sendable {
+    case absent, needsSetup, ready
+    public init(present: Bool, hooked: Bool) { self = hooked ? .ready : (present ? .needsSetup : .absent) }
+    public var label: String {
+        switch self {
+        case .absent: return "Not on this Mac"
+        case .needsSetup: return "Run “ephedrine agents” in Terminal"
+        case .ready: return "Reports when it's working"
+        }
+    }
+}
