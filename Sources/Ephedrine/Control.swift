@@ -12,6 +12,20 @@ extension AppController {
     func application(_ application: NSApplication, open urls: [URL]) {
         let from = linkSender()
         for url in urls { handleControlURL(url, from: from) }
+        // macOS brings the app a link is for to the front. With no window to
+        // show, that left the keyboard going nowhere (2026-12-21: still in
+        // front seconds later), so give it back. Activation can land just
+        // after this call, hence the second look.
+        for delay in [0.0, 0.25] {
+            DispatchQueue.main.asyncAfter(deadline: .now() + delay) { [weak self] in self?.giveFocusBack() }
+        }
+    }
+
+    /// Back to the app you were in, unless a window of ours is open (Settings, setup).
+    private func giveFocusBack() {
+        guard NSApp.isActive, !NSApp.windows.contains(where: { $0.isVisible && $0.styleMask.contains(.titled) }) else { return }
+        NSApp.hide(nil)                       // hands the focus to the previous app…
+        NSApp.unhideWithoutActivation()       // …and leaves us ready to show a window later
     }
 
     /// Which app opened the link, from the Apple Event that carried it, for the log.
