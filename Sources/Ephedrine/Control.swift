@@ -9,16 +9,25 @@ let statusPath = "\(home)/.claude/ephedrine/status.json"
 
 extension AppController {
     func application(_ application: NSApplication, open urls: [URL]) {
-        for url in urls { handleControlURL(url) }
+        let from = linkSender()
+        for url in urls { handleControlURL(url, from: from) }
     }
 
-    func handleControlURL(_ url: URL) {
+    /// Which app opened the link, from the Apple Event that carried it, for the log.
+    private func linkSender() -> String {
+        guard let pid = NSAppleEventManager.shared().currentAppleEvent?
+                .attributeDescriptor(forKeyword: AEKeyword(keySenderPIDAttr))?.int32Value, pid > 0,
+              let app = NSRunningApplication(processIdentifier: pid) else { return "unknown app" }
+        return app.bundleIdentifier ?? app.localizedName ?? "pid \(pid)"
+    }
+
+    func handleControlURL(_ url: URL, from: String = "unknown app") {
         let shown = String(url.absoluteString.prefix(120))
         switch parseControlURL(url) {
         case .failure(let why):
-            logLine("link refused (\(why.rawValue)): \(shown)")
+            logLine("link from \(from) refused (\(why.rawValue)): \(shown)")
         case .success(let cmd):
-            logLine("link: \(cmd.summary)")
+            logLine("link from \(from): \(cmd.summary)")
             run(cmd)
         }
     }

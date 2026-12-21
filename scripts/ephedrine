@@ -140,9 +140,12 @@ codex_bin() {
 # Whether this Codex runs hooks at all: an older one would ignore them, or
 # choke on a config key it doesn't know.
 codex_has_hooks() {
-    local c
+    local c out
     c=$(codex_bin) || return 1
-    "$c" features list 2>/dev/null | grep -Eq '^hooks[[:space:]]+[a-z]+[[:space:]]+true'
+    # Read it all first: `| grep -q` stops at the match, codex dies writing
+    # the rest of its long list, and with pipefail that reads as "no hooks".
+    out=$("$c" features list 2>/dev/null) || true
+    grep -Eq '^hooks[[:space:]]+[a-z]+[[:space:]]+true' <<<"$out"
 }
 
 codex_hooks() {

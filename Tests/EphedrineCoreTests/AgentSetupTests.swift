@@ -37,7 +37,16 @@ private func run(_ exe: String, _ args: [String], home: String, path: String = "
 private func fakeCodex(_ home: String, hooks: Bool = true) -> String {
     let path = home + "/fake-codex"
     let line = hooks ? "hooks                                    stable             true" : "unified_exec  stable  true"
-    try? "#!/bin/sh\n[ \"$1 $2\" = \"features list\" ] && echo '\(line)'\n".write(toFile: path, atomically: true, encoding: .utf8)
+    // Like the real one: the line comes early in a long list (0.179 prints
+    // ~170 lines), so a reader that stops at the match breaks codex's pipe.
+    let script = """
+    #!/bin/sh
+    [ "$1 $2" = "features list" ] || exit 0
+    echo 'agent_message_board  under development  false'
+    echo '\(line)'
+    i=0; while [ $i -lt 20000 ]; do echo "feature_$i                    experimental       false"; i=$((i+1)); done
+    """
+    try? script.write(toFile: path, atomically: true, encoding: .utf8)
     chmod(path, 0o755)
     return path
 }
