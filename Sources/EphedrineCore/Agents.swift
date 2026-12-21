@@ -111,16 +111,33 @@ private func strippedScript(_ name: String) -> String {
 public func codingAgent(_ p: ProcText) -> CodingAgent? {
     let comm = p.comm.isEmpty ? String(p.args.split(separator: " ").first ?? "") : p.comm
     if isClaudeCode(ProcText(comm: comm, args: p.args)) { return .claude }
+    // A desktop app's own executables and helpers ("Codex.app/Contents/MacOS/
+    // Codex", "Codex Helper (Renderer)") aren't the agent: a battery pause would
+    // freeze the app. The CLI an app ships in Resources is. (An interpreter may
+    // live in an app, Homebrew's Python does: what it runs still counts.)
+    let inApp = comm.contains(".app/Contents/MacOS/") || comm.contains(".app/Contents/Frameworks/")
     let exe = baseName(comm)
     let first = String(exe.split(separator: " ").first ?? "")   // a process that renamed itself: "codex app-server"
-    if let a = agentByExecutable[first.lowercased()], a != .claude { return a }
-    guard isInterpreter(first.lowercased()) else { return nil }
     let tokens = p.args.split(separator: " ").map(String.init)
+    if !inApp, let a = agentByExecutable[first], a != .claude, nativeNameMeansAgent(a, args: Array(tokens.dropFirst())) { return a }
+    guard isInterpreter(first.lowercased()) else { return nil }
     if let script = tokens.dropFirst().first(where: { !$0.hasPrefix("-") }),
-       let a = agentByExecutable[strippedScript(baseName(script)).lowercased()], a != .claude {
+       let a = agentByExecutable[strippedScript(baseName(script))], a != .claude {
         return a
     }
     return CodingAgent.allCases.first { a in a.packagePaths.contains { p.args.contains($0) } }
+}
+
+/// Names other tools share. AWS's `copilot` is a native binary, GitHub's
+/// Copilot CLI a node script, so a native `copilot` isn't the agent. The
+/// `goose` migration tool always takes a command the agent doesn't have
+/// (`goose postgres … up`): the agent is `goose` alone or `goose session|run|web`.
+private func nativeNameMeansAgent(_ a: CodingAgent, args: [String]) -> Bool {
+    switch a {
+    case .copilot: return false
+    case .goose: return args.first.map { ["session", "run", "web", "s"].contains($0) } ?? true
+    default: return true
+    }
 }
 
 /// The same from a command line alone (`ps -o args`), for callers that have

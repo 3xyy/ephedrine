@@ -49,34 +49,42 @@ private let codexEventKeys = ["UserPromptSubmit": "user_prompt_submit", "PreTool
                               "Interrupt": "interrupt", "SubagentStart": "subagent_start", "SubagentStop": "subagent_stop"]
 
 /// Whether Codex runs our hook on every event in codexHookEvents: each one is
-/// in ~/.codex/hooks.json (or, without that file, in our block of config.toml),
-/// and our block trusts it at the place it's at now. Codex trusts a hook by
-/// its position ("<file>:<event>:<group>:0"), so if a group before ours went
-/// away, ours moved up, isn't trusted any more, and never runs.
+/// in ~/.codex/hooks.json (or, without that file, in config.toml), and
+/// config.toml trusts it at the place it's at now. Codex trusts a hook by its
+/// position ("<file>:<event>:<group>:0"), so if a group before ours went away,
+/// ours moved up, isn't trusted any more, and never runs. Ours are found by
+/// what's in them, not between markers: Codex adds its own tables after ours.
 public func codexHooksInstalled(configTOML: String?, hooksJSON: String? = nil,
                                 configPath: String = "", hooksPath: String = "") -> Bool {
-    guard let text = configTOML,
-          let begin = text.range(of: "# ephedrine-codex-hooks begin"),
-          let end = text.range(of: "# ephedrine-codex-hooks end", range: begin.upperBound..<text.endIndex) else { return false }
-    let block = text[begin.upperBound..<end.lowerBound]
+    guard let text = configTOML else { return false }
     let ours = "/.claude/ephedrine/hook.sh"
     var jsonEvents: [String: Any] = [:]
     if let data = hooksJSON?.data(using: .utf8),
        let root = try? JSONSerialization.jsonObject(with: data) as? [String: Any] {
         jsonEvents = root["hooks"] as? [String: Any] ?? [:]
     }
+    let lines = text.components(separatedBy: "\n").map { $0.trimmingCharacters(in: .whitespaces) }
+    let isHeader = { (l: String) in l.hasPrefix("[") }
     return codexHookEvents.allSatisfy { event in
         let key = codexEventKeys[event] ?? event
         let groups = jsonEvents[event] as? [[String: Any]] ?? []
         if let i = groups.firstIndex(where: { g in
             (g["hooks"] as? [[String: Any]] ?? []).contains { ($0["command"] as? String)?.contains(ours) == true }
         }) {
-            return block.contains("[hooks.state.\"\(hooksPath):\(key):\(i):0\"]")
+            return text.contains("[hooks.state.\"\(hooksPath):\(key):\(i):0\"]")
         }
-        // In config.toml: after every group of that event above our block.
-        guard block.contains("[[hooks.\(event)]]"), block.contains(ours) else { return false }
-        let before = text[..<begin.lowerBound].components(separatedBy: "[[hooks.\(event)]]").count - 1
-        return block.contains("[hooks.state.\"\(configPath):\(key):\(before):0\"]")
+        // In config.toml: [[hooks.Event]], then [[hooks.Event.hooks]] running our script.
+        var group = 0
+        for (n, l) in lines.enumerated() where l == "[[hooks.\(event)]]" {
+            defer { group += 1 }
+            guard n + 1 < lines.count, let h = lines[(n + 1)...].firstIndex(where: isHeader),
+                  lines[h] == "[[hooks.\(event).hooks]]" else { continue }
+            let body = lines[(h + 1)...].prefix { !isHeader($0) }
+            if body.contains(where: { $0.contains(ours) }) {
+                return text.contains("[hooks.state.\"\(configPath):\(key):\(group):0\"]")
+            }
+        }
+        return false
     }
 }
 

@@ -15,13 +15,14 @@ private func scratch(_ name: String) -> String {
 }
 
 @discardableResult
-private func run(_ exe: String, _ args: [String], home: String, path: String = "/usr/bin:/bin") -> String {
+private func run(_ exe: String, _ args: [String], home: String, path: String = "/usr/bin:/bin",
+                 env: [String: String] = [:]) -> String {
     let p = Process()
     p.executableURL = URL(fileURLWithPath: exe)
     p.arguments = args
     // No Homebrew in PATH for the setup script: whether codex or opencode is
     // installed on this Mac mustn't change what the tests see.
-    p.environment = ["HOME": home, "PATH": path]
+    p.environment = ["HOME": home, "PATH": path].merging(env) { a, _ in a }
     let out = Pipe()
     p.standardOutput = out
     p.standardError = FileHandle.nullDevice
@@ -31,8 +32,30 @@ private func run(_ exe: String, _ args: [String], home: String, path: String = "
     return String(decoding: data, as: UTF8.self)
 }
 
-private func ephedrine(_ args: [String], home: String) -> String {
-    run("/bin/bash", [repo.appendingPathComponent("scripts/ephedrine").path] + args, home: home)
+/// A stand-in for the Codex CLI: `features list` says hooks are on (or, with
+/// `hooks: false`, says what a Codex from before hooks says: nothing about them).
+private func fakeCodex(_ home: String, hooks: Bool = true) -> String {
+    let path = home + "/fake-codex"
+    let line = hooks ? "hooks                                    stable             true" : "unified_exec  stable  true"
+    try? "#!/bin/sh\n[ \"$1 $2\" = \"features list\" ] && echo '\(line)'\n".write(toFile: path, atomically: true, encoding: .utf8)
+    chmod(path, 0o755)
+    return path
+}
+
+/// A stand-in for `opencode --version`.
+private func fakeOpenCode(_ home: String, version: String) -> String {
+    let path = home + "/fake-opencode"
+    try? "#!/bin/sh\necho '\(version)'\n".write(toFile: path, atomically: true, encoding: .utf8)
+    chmod(path, 0o755)
+    return path
+}
+
+private func ephedrine(_ args: [String], home: String, codexHooks: Bool = true, codexThere: Bool = true,
+                       opencode: String? = "opencode v2.6.5") -> String {
+    var env: [String: String] = [:]
+    if codexThere { env["EPHEDRINE_CODEX"] = fakeCodex(home, hooks: codexHooks) }
+    if let v = opencode { env["EPHEDRINE_OPENCODE"] = fakeOpenCode(home, version: v) }
+    return run("/bin/bash", [repo.appendingPathComponent("scripts/ephedrine").path] + args, home: home, env: env)
 }
 
 // The hash Codex wants for trusting a hook. Checked against one cmux wrote and
@@ -90,7 +113,7 @@ screen_reader_detection_done = true
 
 @Test func agentsSetupSkipsAgentsThatArentThere() {
     let home = scratch("none")
-    let out = ephedrine(["agents"], home: home)
+    let out = ephedrine(["agents"], home: home, codexThere: false, opencode: nil)
     #expect(!FileManager.default.fileExists(atPath: home + "/.codex/config.toml"))
     #expect(!FileManager.default.fileExists(atPath: home + "/.config/opencode/plugins/ephedrine.js"))
     #expect(out.contains("Claude Code hooks added"))
@@ -165,13 +188,16 @@ private let cmuxHooksJSON = """
         let key = e.replacingOccurrences(of: "([a-z])([A-Z])", with: "$1_$2", options: .regularExpression).lowercased()
         return "[hooks.state.\"/c.toml:\(key):0:0\"]\ntrusted_hash = \"x\""
     }.joined(separator: "\n")
-    let full = "# ephedrine-codex-hooks begin\n" + block + "\n" + state + "\n# ephedrine-codex-hooks end\n"
+    let full = "# ephedrine-codex-hooks\n" + block + "\n" + state + "\n"
     #expect(codexHooksInstalled(configTOML: full, configPath: "/c.toml"))
     #expect(!codexHooksInstalled(configTOML: full.replacingOccurrences(of: "[[hooks.Interrupt]]", with: ""), configPath: "/c.toml"))
     #expect(!codexHooksInstalled(configTOML: full.replacingOccurrences(of: ":interrupt:0:0", with: ":interrupt:1:0"), configPath: "/c.toml"))
     // Someone else's PreToolUse group above our block moves ours to group 1.
     #expect(!codexHooksInstalled(configTOML: "[[hooks.PreToolUse]]\n" + full, configPath: "/c.toml"))
-    #expect(!codexHooksInstalled(configTOML: block, configPath: "/c.toml"))   // not ours: no block
+    #expect(!codexHooksInstalled(configTOML: block, configPath: "/c.toml"))   // no trust for them
+    // Someone else's group running another script isn't ours.
+    #expect(!codexHooksInstalled(configTOML: full.replacingOccurrences(of: "/u/.claude/ephedrine/hook.sh", with: "/x.sh"),
+                                 configPath: "/c.toml"))
     #expect(!codexHooksInstalled(configTOML: nil))
 }
 
@@ -271,4 +297,112 @@ private func drivePlugin(_ steps: String, mode: String) throws -> [String] {
         ""]
     for mode in ["v1", "server"] { #expect(try drivePlugin(steps, mode: mode) == expected, "\(mode)") }
     #expect(agentForSession("opencode-ses_main") == .opencode)
+}
+
+// Review 2026-12-21: Codex writes a new table (an MCP server, a folder's trust)
+// after the last one, which was our "end" comment's table, so a re-run of
+// setup deleted it. Ours are now found by content; what Codex adds stays.
+@Test func codexTablesAddedAfterOursSurviveASetupRerun() throws {
+    let home = scratch("keep")
+    let codex = home + "/.codex"
+    try FileManager.default.createDirectory(atPath: codex, withIntermediateDirectories: true)
+    try "[features]\nhooks = true\n".write(toFile: codex + "/config.toml", atomically: true, encoding: .utf8)
+    ephedrine(["agents"], home: home)
+    let ours = try String(contentsOfFile: codex + "/config.toml", encoding: .utf8)
+    try (ours + "\n[mcp_servers.foo]\ncommand = \"/bin/echo\"\n").write(toFile: codex + "/config.toml", atomically: true, encoding: .utf8)
+    ephedrine(["agents"], home: home)
+    let again = try String(contentsOfFile: codex + "/config.toml", encoding: .utf8)
+    #expect(again.contains("[mcp_servers.foo]\ncommand = \"/bin/echo\""))
+    #expect(again.components(separatedBy: "[[hooks.Stop]]").count == 2)   // ours once
+    #expect(codexHooksInstalled(configTOML: again, configPath: codex + "/config.toml"))
+    ephedrine(["uninstall"], home: home)
+    let gone = try String(contentsOfFile: codex + "/config.toml", encoding: .utf8)
+    #expect(gone == "[features]\nhooks = true\n\n[mcp_servers.foo]\ncommand = \"/bin/echo\"\n")
+}
+
+// What 1.3.5's first builds wrote: a begin/end block, with a table Codex put
+// inside it. Ours go (any timeout we used), Codex's stays.
+@Test func oldBeginEndBlockIsReplacedButWhatCodexPutInsideStays() throws {
+    let home = scratch("old")
+    let codex = home + "/.codex"
+    try FileManager.default.createDirectory(atPath: codex, withIntermediateDirectories: true)
+    let hook = home + "/.claude/ephedrine/hook.sh"
+    let oldHash = ephedrine(["codex-hook-hash", "interrupt", "\(hook) idle codex", "10"], home: home)
+        .trimmingCharacters(in: .whitespacesAndNewlines)
+    let old = """
+    [tui]
+    x = 1
+
+    # ephedrine-codex-hooks begin (written by `ephedrine setup`, which rewrites it)
+
+    [[hooks.Interrupt]]
+    [[hooks.Interrupt.hooks]]
+    type = "command"
+    command = "\(hook) idle codex"
+    timeout = 10
+
+    [hooks.state."\(codex)/config.toml:interrupt:0:0"]
+    trusted_hash = "\(oldHash)"
+
+    [projects."/Users/x/app"]
+    trust_level = "trusted"
+    # ephedrine-codex-hooks end
+
+    """
+    try old.write(toFile: codex + "/config.toml", atomically: true, encoding: .utf8)
+    ephedrine(["agents"], home: home)
+    let now = try String(contentsOfFile: codex + "/config.toml", encoding: .utf8)
+    #expect(now.contains("[projects.\"/Users/x/app\"]\ntrust_level = \"trusted\""))
+    #expect(!now.contains(oldHash) && !now.contains("ephedrine-codex-hooks end"))
+    #expect(now.components(separatedBy: "[[hooks.Interrupt]]").count == 2)
+    #expect(codexHooksInstalled(configTOML: now, configPath: codex + "/config.toml"))
+}
+
+// Review 2026-12-21: an odd hooks.json made the whole setup stop before the
+// app was installed. Now Codex is skipped with a note, and the rest goes on.
+@Test func anOddHooksJSONSkipsCodexButNotTheRest() throws {
+    for odd in ["", "// a comment\n{}", "{\"hooks\": null}", "{\"hooks\": []}", "[]"] {
+        let home = scratch("odd")
+        let codex = home + "/.codex"
+        try FileManager.default.createDirectory(atPath: codex, withIntermediateDirectories: true)
+        try FileManager.default.createDirectory(atPath: home + "/.config/opencode", withIntermediateDirectories: true)
+        try odd.write(toFile: codex + "/hooks.json", atomically: true, encoding: .utf8)
+        let out = ephedrine(["agents"], home: home)
+        #expect(out.contains("Codex: hooks not added"), "\(odd)")
+        #expect(try String(contentsOfFile: codex + "/hooks.json", encoding: .utf8) == odd)
+        #expect(!FileManager.default.fileExists(atPath: codex + "/config.toml"))
+        #expect(FileManager.default.fileExists(atPath: home + "/.config/opencode/plugins/ephedrine.js"))   // went on
+    }
+    // A handler with no command is fine: it just isn't ours.
+    let home = scratch("nullcmd")
+    try FileManager.default.createDirectory(atPath: home + "/.codex", withIntermediateDirectories: true)
+    try "{\"hooks\": {\"Stop\": [{\"hooks\": [{\"type\": \"command\", \"command\": null}]}]}}"
+        .write(toFile: home + "/.codex/hooks.json", atomically: true, encoding: .utf8)
+    #expect(ephedrine(["agents"], home: home).contains("✓ Codex hooks added"))
+}
+
+@Test func aCodexWithoutHooksIsLeftAlone() throws {
+    let home = scratch("oldcodex")
+    try FileManager.default.createDirectory(atPath: home + "/.codex", withIntermediateDirectories: true)
+    try "[tui]\nx = 1\n".write(toFile: home + "/.codex/config.toml", atomically: true, encoding: .utf8)
+    let out = ephedrine(["agents"], home: home, codexHooks: false)
+    #expect(out.contains("this Codex has no hooks"))
+    #expect(try String(contentsOfFile: home + "/.codex/config.toml", encoding: .utf8) == "[tui]\nx = 1\n")
+}
+
+// Review 2026-12-21: OpenCode 1.0 to 1.3 call every export as a function and
+// throw on the plugin's object (1.0-1.2 then break their own hooks), while 2.x
+// refuses a function: only 1.4 and later get the plugin.
+@Test func theOpenCodePluginNeedsOpenCode14() throws {
+    for (version, wanted) in [("1.3.0", false), ("opencode v1.4.0", true), ("2.6.5", true), ("10.0.1", true), ("0.15.2", false)] {
+        let home = scratch("ocv")
+        try FileManager.default.createDirectory(atPath: home + "/.config/opencode", withIntermediateDirectories: true)
+        let out = ephedrine(["agents"], home: home, opencode: version)
+        #expect(FileManager.default.fileExists(atPath: home + "/.config/opencode/plugins/ephedrine.js") == wanted, "\(version)")
+        if !wanted { #expect(out.contains("is older than 1.4"), "\(version)") }
+    }
+    let home = scratch("ocnone")   // its folder, but no OpenCode to ask
+    try FileManager.default.createDirectory(atPath: home + "/.config/opencode", withIntermediateDirectories: true)
+    #expect(ephedrine(["agents"], home: home, opencode: nil).contains("couldn't run it"))
+    #expect(!FileManager.default.fileExists(atPath: home + "/.config/opencode/plugins/ephedrine.js"))
 }

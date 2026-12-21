@@ -170,7 +170,8 @@ const hooks = () => ({
   "tool.execute.after": async (input) => { try { toolEnd(input?.sessionID, input?.callID); } catch (_) {} },
 });
 
-// Three loaders, one file:
+// Three loaders, one file (OpenCode 1.4 and later: 1.0 to 1.3 call every export
+// as a function, 2.x refuses a function default, so setup skips those):
 // - OpenCode 2.x loads `export default {id, setup}` and calls setup(api) once
 //   per scope; events come from api.event.subscribe() (checked against 2.6.5,
 //   which never calls server()).

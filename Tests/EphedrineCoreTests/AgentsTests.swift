@@ -19,6 +19,27 @@ import Testing
     #expect(codingAgent(ProcText(comm: "/Applications/T3 Code.app/Contents/Resources/bin/codex", args: "/Applications/T3 Code.app/Contents/Resources/bin/codex app-server")) == .codex)
 }
 
+// Review 2026-12-21: other tools with an agent's name, and desktop apps.
+@Test func toolsThatShareAnAgentsNameAreNotAgents() {
+    #expect(codingAgent(args: "/usr/local/bin/copilot svc deploy --name api") == nil)          // AWS Copilot
+    #expect(codingAgent(args: "node /opt/homebrew/bin/copilot") == .copilot)                    // GitHub Copilot CLI
+    #expect(codingAgent(args: "node /opt/homebrew/lib/node_modules/@github/copilot/index.js") == .copilot)
+    #expect(codingAgent(args: "/opt/homebrew/bin/goose postgres user=x up") == nil)            // the migration tool
+    #expect(codingAgent(args: "/opt/homebrew/bin/goose up") == nil)
+    #expect(codingAgent(args: "/opt/homebrew/bin/goose session") == .goose)
+    #expect(codingAgent(args: "goose") == .goose)
+    #expect(codingAgent(ProcText(comm: "/Applications/Codex.app/Contents/MacOS/Codex",
+                                 args: "/Applications/Codex.app/Contents/MacOS/Codex")) == nil)
+    #expect(codingAgent(ProcText(comm: "/Applications/Codex.app/Contents/Frameworks/Codex Helper (Renderer).app/Contents/MacOS/Codex Helper (Renderer)",
+                                 args: "/Applications/Codex.app/Contents/Frameworks/Codex Helper (Renderer).app/Contents/MacOS/Codex Helper (Renderer) --type=renderer")) == nil)
+    #expect(codingAgent(ProcText(comm: "/Applications/Codex.app/Contents/Resources/codex",
+                                 args: "/Applications/Codex.app/Contents/Resources/codex app-server")) == .codex)
+    #expect(codingAgent(args: "/Applications/Qwen.app/Contents/MacOS/Qwen") == nil)
+    #expect(codingAgent(args: "/Applications/Goose.app/Contents/MacOS/goose") == nil)            // an app named like the CLI
+    #expect(codingAgent(args: "/Applications/X.app/Contents/Frameworks/Helpers/codex --type=gpu") == nil)
+    #expect(codingAgent(args: "/usr/local/bin/Codex") == nil)   // names are exact
+}
+
 @Test func helpersAndLookalikesAreNotAgents() {
     #expect(codingAgent(args: "/Users/uv/.local/bin/claude --chrome-native-host") == nil)
     #expect(codingAgent(args: "/Applications/cmux.app/Contents/Resources/bin/cmux hooks claude inbox-wait") == nil)
