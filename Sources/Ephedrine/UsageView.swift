@@ -76,7 +76,7 @@ final class UsageView: NSView {
 
         // header: "Claude usage" ………… "↻ click to refresh"
         let hy = Self.topPad + Self.headerH / 2
-        let title = text("Claude usage", size: 12, weight: .semibold, color: .labelColor)
+        let title = text("Usage", size: 12, weight: .semibold, color: .labelColor)
         title.draw(at: NSPoint(x: x, y: hy - title.size().height / 2))
         let st = text(status, size: 11, color: .tertiaryLabelColor)
         var sx = x + w - st.size().width

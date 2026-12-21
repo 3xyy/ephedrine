@@ -357,10 +357,22 @@ struct ClaudePane: View {
                         .pickerStyle(.menu)
                     }
                 }
+                SettingsCard(symbol: "bell.badge", title: "When an agent needs you") {
+                    SettingsRow("Tell me",
+                                subtitle: "A notification when Claude Code, Codex or OpenCode asks you something or wants permission and you haven't answered for 6 seconds. The sound is under Sounds. After 5 minutes (30 for a permission) the Mac may sleep as if it were done.") {
+                        Toggle("Tell me", isOn: $settings.notifyNeedsYou).toggleStyle(ClayToggleStyle())
+                    }
+                }
                 SettingsCard(symbol: "gauge.with.dots.needle.50percent", title: "Usage limits") {
                     SettingsRow("Continue after a usage limit resets",
                                 subtitle: "When Claude Code hits a limit that resets within 6 hours: choose its “wait” option (never upgrade or paid credits), keep the Mac awake, and continue once it resets. On battery it only stays awake for the last hour before the reset. Weekly waits are left alone.") {
                         Toggle("Continue after a usage limit resets", isOn: $settings.autoResumeLimit).toggleStyle(ClayToggleStyle())
+                    }
+                    if agentHookStates().contains(where: { $0.agent == .codex && $0.state != .absent }) {
+                        SettingsRow("Show Codex's limits too",
+                                    subtitle: "Next to Claude's in the menu, with the same alert. Ephedrine asks the Codex CLI, which signs in by itself.") {
+                            Toggle("Show Codex's limits too", isOn: $settings.codexUsage).toggleStyle(ClayToggleStyle())
+                        }
                     }
                     SettingsRow("Usage alert", subtitle: "Get a notification when any limit (session, weekly, or per-model) reaches this level.") {
                         Picker("Usage alert", selection: $settings.usageAlert) {

@@ -189,6 +189,13 @@ final class AppController: NSObject, NSApplicationDelegate, NSMenuDelegate, UNUs
     var detectorScanInFlight = false
     var armed = false
     var awayMode = false
+    var waitNotices = WaitNotices()        // which waiting agents were announced
+    var shownWaits: Set<String> = []
+    var inputClock = InputClock()
+    var codexLimits: [UsageLimit] = []     // Codex's own usage (CodexUsage.swift)
+    var codexAskedAt: Date?
+    var codexAsking = false
+    var codexWorkedSince = false
     var lastStatus: ControlStatus?       // status.json as last written (Control.swift)
     var lastStatusWrite: Date?
     var awayReturn: AwayReturn?
@@ -438,9 +445,12 @@ final class AppController: NSObject, NSApplicationDelegate, NSMenuDelegate, UNUs
         }
         let mustStop = batteryStop.stopped || heatStop.stopped   // keep nothing awake: battery at its limit, or critical heat
 
-        let live = liveSessions()
+        let sessions = readSessions()
+        let live = sessions.live
         let busy = !live.isEmpty
-        if let finished = sessionWatch.step(live: live, now: Date()) {
+        tellWhoWaits(sessions.waiting)
+        if live.keys.contains(where: { agentForSession($0) == .codex }) { codexWorkedSince = true }
+        if let finished = sessionWatch.step(live: live, quiet: sessions.quietEnds, now: Date()) {
             playSound(doneEvent(finished, allDoneSound: settings.sound(for: .allDone)))
         }
         let manualActive = !mustStop && (manualKeepAwake || keepAwakeUntil != nil)
@@ -563,6 +573,7 @@ final class AppController: NSObject, NSApplicationDelegate, NSMenuDelegate, UNUs
 
         // Usage reads the keychain, so not before the setup screen has explained that.
         if settings.setupDone && (lastUsageFetch == nil || Date().timeIntervalSince(lastUsageFetch!) > usageRefresh) { fetchUsage() }
+        if fullyAwake { askCodexUsage() }
         if settings.checkForUpdates && fullyAwake
             && (lastUpdateCheck == nil || Date().timeIntervalSince(lastUpdateCheck!) > updateCheckEvery) { checkForUpdates() }
 
@@ -929,22 +940,38 @@ final class AppController: NSObject, NSApplicationDelegate, NSMenuDelegate, UNUs
 
     /// Each session with a live marker, and when the last of its markers expires
     /// (SessionWatch tells a marker a hook removed from one whose lease ran out).
-    func liveSessions() -> [String: TimeInterval] {
-        guard let items = try? fm.contentsOfDirectory(atPath: stateDir) else { return [:] }
-        let nowEpoch = Date().timeIntervalSince1970
-        var live: [String: TimeInterval] = [:]
-        for f in items where !f.hasPrefix(".") {
+    func liveSessions() -> [String: TimeInterval] { readSessions().live }
+
+    /// The marker folder, read by SessionMarkers' rules; spent files are removed.
+    func readSessions() -> SessionScan {
+        guard let items = try? fm.contentsOfDirectory(atPath: stateDir) else { return SessionScan() }
+        let files = items.filter { !$0.hasPrefix(".") }.map { f -> MarkerFile in
             let path = "\(stateDir)/\(f)"
-            let contents = try? String(contentsOfFile: path, encoding: .utf8)
-            let mtime = (try? fm.attributesOfItem(atPath: path))?[.modificationDate] as? Date
-            if let e = markerExpiry(contents: contents, mtime: mtime, leaseFallback: leaseFallback),
-               nowEpoch < e {
-                let sid = String(f.split(separator: "~", maxSplits: 1)[0])
-                live[sid] = max(live[sid] ?? 0, e)
-            }
-            else { try? fm.removeItem(atPath: path) }   // also reaps a tool marker whose PostToolUse never came
+            return MarkerFile(name: f, contents: try? String(contentsOfFile: path, encoding: .utf8),
+                              mtime: (try? fm.attributesOfItem(atPath: path))?[.modificationDate] as? Date)
         }
-        return live
+        let now = Date()
+        let touched = inputClock.lastInput(idle: hidIdleSeconds(), uptime: ProcessInfo.processInfo.systemUptime, now: now)
+        let scan = scanSessions(files, now: now, lastInput: touched, leaseFallback: leaseFallback)
+        for f in scan.spent { try? fm.removeItem(atPath: "\(stateDir)/\(f)") }
+        return scan
+    }
+
+    /// Agents that asked something and got no answer: say so, once each.
+    private func tellWhoWaits(_ waiting: [String: SessionWait]) {
+        for w in waitNotices.due(waiting, fullyAwake: fullyAwake, now: Date()) {
+            logLine("needs you: \(agentForSession(w.session).displayName) (\(w.kind.rawValue))")
+            playSound(.needsYou)
+            guard settings.notifyNeedsYou else { continue }
+            let c = UNMutableNotificationContent(); c.title = w.title; c.body = w.body
+            UNUserNotificationCenter.current().add(UNNotificationRequest(identifier: "ka_wait_\(w.session)", content: c, trigger: nil))
+            shownWaits.insert(w.session)
+        }
+        let over = shownWaits.filter { waiting[$0] == nil }
+        if !over.isEmpty {   // answered: take the notice away again
+            UNUserNotificationCenter.current().removeDeliveredNotifications(withIdentifiers: over.map { "ka_wait_\($0)" })
+            shownWaits.subtract(over)
+        }
     }
 
     // MARK: Away mode ("I'm leaving")
@@ -1362,9 +1389,9 @@ final class AppController: NSObject, NSApplicationDelegate, NSMenuDelegate, UNUs
     }
 
     func maybeAlertUsage() {
-        for l in usageAlerts.check(usageLimits, threshold: settings.usageAlert) {
+        for l in usageAlerts.check(allUsageLimits, threshold: settings.usageAlert) {
             let c = UNMutableNotificationContent()
-            c.title = "Claude usage"
+            c.title = l.key.hasPrefix("codex:") ? "Codex usage" : "Claude usage"
             c.body = String(format: "%@ is at %.0f%%. Resets %@.", l.label, l.percent, clockStr(l.resetsAt))
             UNUserNotificationCenter.current().add(
                 UNNotificationRequest(identifier: "ka_usage_\(l.key)", content: c, trigger: nil))
@@ -1376,7 +1403,7 @@ final class AppController: NSObject, NSApplicationDelegate, NSMenuDelegate, UNUs
     func updateUsageView() {
         guard let uv = usageView else { return }
         let now = Date()
-        let rows = usageLimits.map { l -> UsageView.Row in
+        let rows = allUsageLimits.map { l -> UsageView.Row in
             let pace = usagePace(l, now: now)
             return UsageView.Row(label: l.label, percent: l.percent,
                                  detail: String(format: "%.0f%%", l.percent)
@@ -1441,9 +1468,15 @@ final class AppController: NSObject, NSApplicationDelegate, NSMenuDelegate, UNUs
         if manualKeepAwake { return "Awake until you turn it off" }
         if let until = keepAwakeUntil { return "Awake for \(fmtCountdown(Int(until.timeIntervalSinceNow))) more" }
         if !settings.enabled { return "Off, macOS sleeps as usual" }
-        let live = Array(liveSessions().keys)
-        if !live.isEmpty { return workingStatus(sessions: live) }
+        let sessions = readSessions()
+        if !sessions.live.isEmpty {
+            // The last one "working" may only be waiting for you.
+            let working = sessions.live.keys.filter { sessions.waiting[$0] == nil }
+            if working.isEmpty, let w = waitingStatus(Array(sessions.waiting.values)) { return w }
+            return workingStatus(sessions: Array(sessions.live.keys))
+        }
         if settings.keepAwakeClaudeWorking && claudeWorkingCached { return "Awake, Claude is busy in a terminal" }
+        if let w = waitingStatus(Array(sessions.waiting.values)) { return w }
         if settings.autoResumeLimit && limitWaitPending { return "Awake until a usage limit resets" }
         if settings.autoResumeLimit, let at = limitResumeAts.filter({ $0 > Date() }).min(), !onACPower() {
             return "Usage limit resets \(clockStr(at)); on battery the Mac can sleep instead of waiting"
@@ -1520,6 +1553,7 @@ final class AppController: NSObject, NSApplicationDelegate, NSMenuDelegate, UNUs
         let chips = StatusLines.chips(watts: instantWatts(), batteryPercent: batteryPercent(),
                                       charging: isCharging(), wifi: wifiStatusName())
         var notes: [String] = []
+        for w in readSessions().waiting.values.sorted(by: { $0.since < $1.since }) where w.title != statusText() { notes.append(w.title) }
         if batteryText() != nil { notes.append(StatusLines.batteryNote(floor: awakeBatteryFloor(settings.batteryFloor))) }
         let h = heldState
         if let held = StatusLines.held(paused: h.paused, dockerPaused: h.dockerPaused, muted: h.muted,
@@ -1580,6 +1614,7 @@ final class AppController: NSObject, NSApplicationDelegate, NSMenuDelegate, UNUs
     func menuNeedsUpdate(_ menu: NSMenu) {
         durationPanel.close()
         if settings.setupDone && (lastUsageFetch == nil || Date().timeIntervalSince(lastUsageFetch!) > 60) { fetchUsage() }
+        askCodexUsage(menuOpening: true)
         refreshDisplaySleepIfStale()
         menu.removeAllItems()
         addStatusAndUsage(to: menu)
@@ -1687,7 +1722,7 @@ final class AppController: NSObject, NSApplicationDelegate, NSMenuDelegate, UNUs
         let uv = UsageView()
         usageView = uv
         updateUsageView()
-        uv.onClick = { [weak self] in self?.fetchUsage() }
+        uv.onClick = { [weak self] in self?.fetchUsage(); self?.askCodexUsage(force: true) }
         let uItem = NSMenuItem()
         uItem.view = uv
         menu.addItem(uItem)

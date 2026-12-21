@@ -127,6 +127,19 @@ public struct ControlStatus: Codable, Equatable, Sendable {
             try c.encode(resetsAt, forKey: .resetsAt); try c.encode(windowSeconds, forKey: .windowSeconds)
         }
     }
+    /// An agent that asked something and has no answer yet.
+    public struct Waiting: Codable, Equatable, Sendable {
+        public var agent: String, kind: String, folder: String?, since: Date
+        public init(_ w: SessionWait) {
+            agent = agentForSession(w.session).displayName; kind = w.kind.rawValue; folder = w.folder; since = w.since
+        }
+        private enum CodingKeys: String, CodingKey { case agent, kind, folder, since }
+        public func encode(to encoder: Encoder) throws {
+            var c = encoder.container(keyedBy: CodingKeys.self)
+            try c.encode(agent, forKey: .agent); try c.encode(kind, forKey: .kind)
+            try c.encode(folder, forKey: .folder); try c.encode(since, forKey: .since)
+        }
+    }
     public var format = 1
     public var version: String        // Ephedrine's version
     public var pid: Int32             // a reader treats a dead pid as "not running"
@@ -138,19 +151,21 @@ public struct ControlStatus: Codable, Equatable, Sendable {
     public var away: Bool
     public var workingSessions: Int
     public var workingAgents: [String]
+    public var waiting: [Waiting]     // the longest wait first
     public var usage: [Usage]         // empty until the menu's usage has been fetched
     public var updatedAt: Date
 
     public init(version: String, pid: Int32, enabled: Bool, keepingAwake: Bool, headline: String, detail: String?,
-                stayAwake: StayAwake?, away: Bool, workingSessions: Int, workingAgents: [String], usage: [Usage], updatedAt: Date) {
+                stayAwake: StayAwake?, away: Bool, workingSessions: Int, workingAgents: [String], waiting: [Waiting],
+                usage: [Usage], updatedAt: Date) {
         self.version = version; self.pid = pid; self.enabled = enabled; self.keepingAwake = keepingAwake
         self.headline = headline; self.detail = detail; self.stayAwake = stayAwake; self.away = away
-        self.workingSessions = workingSessions; self.workingAgents = workingAgents; self.usage = usage; self.updatedAt = updatedAt
+        self.workingSessions = workingSessions; self.workingAgents = workingAgents; self.waiting = waiting; self.usage = usage; self.updatedAt = updatedAt
     }
 
     private enum CodingKeys: String, CodingKey {
         case format, version, pid, enabled, keepingAwake, headline, detail, stayAwake, away, workingSessions, workingAgents,
-             usage, updatedAt
+             waiting, usage, updatedAt
     }
 
     /// Every key, always: an empty `detail` or `stayAwake` is written as null
@@ -162,7 +177,7 @@ public struct ControlStatus: Codable, Equatable, Sendable {
         try c.encode(headline, forKey: .headline); try c.encode(detail, forKey: .detail)
         try c.encode(stayAwake, forKey: .stayAwake); try c.encode(away, forKey: .away)
         try c.encode(workingSessions, forKey: .workingSessions); try c.encode(workingAgents, forKey: .workingAgents)
-        try c.encode(usage, forKey: .usage); try c.encode(updatedAt, forKey: .updatedAt)
+        try c.encode(waiting, forKey: .waiting); try c.encode(usage, forKey: .usage); try c.encode(updatedAt, forKey: .updatedAt)
     }
 
     public func encoded() -> Data {

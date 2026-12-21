@@ -38,7 +38,8 @@ private func scan(_ files: [MarkerFile], input ago: Double = 9999) -> SessionSca
 @Test func whateverRunsBesideAQuestionStillCounts() {
     let asked = [m("s1~ask-t1", 7000, written: 406), wait("s1", "question", ago: 400)]
     #expect(scan(asked + [m("s1~agent-a1", 900)]).live["s1"] == now.timeIntervalSince1970 + 900)    // a background agent
-    #expect(scan(asked + [m("s1~sub-t5", 5000)]).live["s1"] != nil)                                 // its long tool call
+    #expect(scan(asked + [m("s1~sub-t5", 5000)]).live["s1"] != nil)                                 // its tool call
+    #expect(scan(asked + [m("s1~sub-t5", 4000, written: 3200)]).live["s1"] != nil)                  // a build it began long before
     #expect(scan(asked + [m("s1~t2", 6000, written: 405)]).live["s1"] != nil)                       // a build started with the question
     // A call from long before is a leftover (seen live: one whose end fired no hook).
     #expect(scan(asked + [m("s1~t0", 6000, written: 700)]).live["s1"] == nil)
@@ -98,4 +99,14 @@ private func scan(_ files: [MarkerFile], input ago: Double = 9999) -> SessionSca
     #expect(n.due(["old": a], fullyAwake: true, now: now + 600).isEmpty)              // Ephedrine started long after
     #expect(a.title == "Claude Code needs you in Scholr" && b.title == "Codex needs you")
     #expect(waitingStatus([]) == nil && waitingStatus([a]) == a.title && waitingStatus([a, b]) == "2 agents need you")
+}
+
+@Test func inputIsSeenBetweenTwoLooksAndNotInANap() {
+    var c = InputClock()
+    #expect(c.lastInput(idle: 1, uptime: 100, now: now) == now - 1)
+    #expect(c.lastInput(idle: 4, uptime: 103, now: now + 3) == now - 1)             // nothing touched
+    #expect(c.lastInput(idle: 2, uptime: 106, now: now + 6) == now + 4)             // touched, 2 s ago
+    #expect(c.lastInput(idle: 2.4, uptime: 109, now: now + 9) == now + 6.6)         // again, though idle went up
+    #expect(c.lastInput(idle: 5.4, uptime: 112, now: now + 3612) == now + 6.6)      // an hour's sleep isn't input
+    #expect(c.lastInput(idle: 0, uptime: 113, now: now + 3613) == now + 3613)
 }

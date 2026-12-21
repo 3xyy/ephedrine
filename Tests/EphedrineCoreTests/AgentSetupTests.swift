@@ -278,7 +278,7 @@ private func drivePlugin(_ steps: String, mode: String) throws -> [String] {
         "opencode-ses_main",
         "",
         "opencode-ses_main",
-        "",          // Esc
+        "opencode-ses_main~stopped",          // Esc
         ""])
 }
 
@@ -307,10 +307,10 @@ private func drivePlugin(_ steps: String, mode: String) throws -> [String] {
         "opencode-ses_main,opencode-ses_main~agent-ses_kid,opencode-ses_main~agent-ses_kid~tool-call_k,opencode-ses_main~tool-call_1",
         "opencode-ses_main,opencode-ses_main~tool-call_1",   // the subagent's end takes its tool call along
         "opencode-ses_main",
-        "opencode-ses_main",          // Esc: the idle that follows ends the turn
-        "opencode-ses_main,opencode-ses_v2",
-        "opencode-ses_v2",
-        "",
+        "opencode-ses_main,opencode-ses_main~stopped",   // Esc: the idle that follows ends the turn
+        "opencode-ses_main,opencode-ses_main~stopped,opencode-ses_v2",
+        "opencode-ses_main~stopped,opencode-ses_v2",
+        "opencode-ses_main~stopped",
         ""]
     for mode in ["v1", "server"] { #expect(try drivePlugin(steps, mode: mode) == expected, "\(mode)") }
     #expect(agentForSession("opencode-ses_main") == .opencode)
@@ -444,4 +444,38 @@ private func drivePlugin(_ steps: String, mode: String) throws -> [String] {
     #expect(Set(try events(nil, scratch("cc-none")).keys) == base)              // can't tell: play it safe
     #expect(Set(try events(nil, new).keys) == base.union(["Interrupt", "PostToolUseFailure"]))   // but keep what's in
     #expect(Set(try events("2.1.300 (Claude Code)", new).keys) == base.union(["PostToolUseFailure"]))   // went back a version
+}
+
+/// Runs events through the plugin and gives back each step's markers.
+@Test(.enabled(if: nodePath != nil, "needs node")) func openCodePluginSaysWhenItWaits() throws {
+    // OpenCode 2.6.5's schema: permission.asked {id, sessionID}, permission.replied
+    // {sessionID, requestID}, form.created {form}, form.replied {id, sessionID}.
+    let steps = """
+    [{"type": "session.execution.started", "data": {"sessionID": "m"}},
+     {"type": "session.tool.called", "data": {"sessionID": "m", "id": "c1"}},
+     {"type": "permission.asked", "location": {"directory": "/Users/x/Scholr"}, "data": {"id": "per_1", "sessionID": "m"}},
+     {"type": "session.tool.input.started", "data": {"sessionID": "m", "id": "c1"}},
+     {"type": "permission.replied", "data": {"sessionID": "m", "requestID": "per_1", "reply": "once"}},
+     {"type": "session.tool.success", "data": {"sessionID": "m", "id": "c1"}},
+     {"type": "form.created", "data": {"form": {"id": "f1", "sessionID": "m"}}},
+     {"type": "form.replied", "data": {"id": "f1", "sessionID": "m"}},
+     {"type": "permission.asked", "data": {"id": "per_2", "sessionID": "m"}},
+     {"type": "session.execution.interrupted", "data": {"sessionID": "m", "reason": "user"}},
+     {"type": "session.execution.started", "data": {"sessionID": "m"}},
+     {"type": "session.execution.interrupted", "data": {"sessionID": "m", "reason": "shutdown"}}]
+    """
+    #expect(try drivePlugin(steps, mode: "v2") == [
+        "opencode-m",
+        "opencode-m,opencode-m~tool-c1",
+        "opencode-m,opencode-m~wait",                 // the call that asks stands still
+        "opencode-m,opencode-m~wait",                 // and isn't put back by its own events
+        "opencode-m,opencode-m~tool-c1",              // allowed: it runs, for as long as it takes
+        "opencode-m",
+        "opencode-m,opencode-m~wait",
+        "opencode-m",
+        "opencode-m,opencode-m~wait",
+        "opencode-m~stopped",                         // Esc: over, not finished
+        "opencode-m",
+        "",
+        ""])
 }

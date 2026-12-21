@@ -120,7 +120,6 @@ public struct WaitNotices: Sendable {
     public init() {}
 
     public mutating func due(_ waiting: [String: SessionWait], fullyAwake: Bool, now: Date) -> [SessionWait] {
-        told = told.filter { waiting[$0.key] != nil }
         guard fullyAwake else { return [] }   // a notification would pull a nap into a full wake
         var out: [SessionWait] = []
         for (sid, w) in waiting.sorted(by: { $0.key < $1.key }) where told[sid] != w.since {
@@ -135,4 +134,20 @@ public struct WaitNotices: Sendable {
 public func waitingStatus(_ waiting: [SessionWait]) -> String? {
     guard let first = waiting.max(by: { $0.since < $1.since }) else { return nil }
     return waiting.count == 1 ? first.title : "\(waiting.count) agents need you"
+}
+
+/// When a key or the mouse was last touched, from the system's idle time.
+/// That idle time stands still while the Mac sleeps, so "now minus idle" jumps
+/// forward by every nap and would look like input. Without input it grows
+/// exactly as fast as the time awake; only when it's behind that was there any.
+public struct InputClock: Sendable {
+    private var last: (at: Date, idle: Double, uptime: TimeInterval)?
+    public init() {}
+
+    public mutating func lastInput(idle: Double, uptime: TimeInterval, now: Date) -> Date {
+        var at = now.addingTimeInterval(-idle)
+        if let l = last, idle + 0.5 >= l.idle + (uptime - l.uptime) { at = l.at }
+        last = (at, idle, uptime)
+        return at
+    }
 }

@@ -9,6 +9,9 @@
 //   opencode-<session>~tool-<call>   one running tool call (long lease)
 //   opencode-<parent>~agent-<child>  a subagent's session, under its parent's
 //                                    name so its end isn't "a session finished"
+//   opencode-<session>~wait          "<since> question <folder>": it asked for
+//                                    an answer or a permission and has none yet
+//   opencode-<session>~stopped       stopped with Esc at this time, not finished
 
 import * as fs from "node:fs";
 import * as os from "node:os";
@@ -20,6 +23,8 @@ const TOOL = 7200;    // one tool call, which can run a long build without event
 const written = new Map();   // marker name -> expiry we last wrote
 const parents = new Map();   // child session -> parent session
 const busy = new Set();      // marker names (sessions) we hold busy
+const asks = new Map();      // open question or permission -> { sid, tool }
+let folder = "";             // 1.x: the project's folder; 2.x events carry theirs
 
 const clean = (s) => String(s).replace(/[^A-Za-z0-9._-]/g, "");
 const now = () => Math.floor(Date.now() / 1000);
@@ -37,7 +42,7 @@ function first(...values) {
 function sessionOf(event) {
   const p = props(event);
   return first(p.sessionID, p.sessionId, p.session_id, p.info && p.info.sessionID,
-               p.part && p.part.sessionID, p.session && p.session.id,
+               p.part && p.part.sessionID, p.session && p.session.id, p.form && p.form.sessionID,
                event && event.sessionID, event && event.sessionId);
 }
 
@@ -58,6 +63,41 @@ function write(name, lease) {
   } catch (_) {}
 }
 
+function put(name, text) {
+  try {
+    fs.mkdirSync(DIR, { recursive: true });
+    fs.writeFileSync(path.join(DIR, name), `${text}\n`);
+  } catch (_) {}
+}
+
+// It waits for its human. After 6 s without an answer Ephedrine says so.
+const waitOf = (sid) => `opencode-${clean(parents.get(sid) || sid)}~wait`;
+
+function asked(id, sid, dir) {
+  if (!id || !sid) return;
+  // The call that asks stands still until it's answered. With one open, it's that one.
+  const open = [...written.keys()].filter((n) => n.startsWith(`${base(sid)}~tool-`));
+  const tool = open.length === 1 ? open[0] : null;
+  if (tool) remove(tool);
+  asks.set(id, { sid, tool });
+  const name = path.basename(dir || folder || "").replace(/[\x00-\x1f]/g, "").slice(0, 60);
+  put(waitOf(sid), `${now() + 6} question ${name}`.trim());
+}
+
+function answered(id) {
+  const ask = asks.get(id);
+  if (!ask) return;
+  forget(id);
+  markBusy(ask.sid);
+  if (ask.tool) write(ask.tool, TOOL);
+}
+
+function forget(id) {
+  const name = waitOf(asks.get(id).sid);
+  asks.delete(id);
+  if (![...asks.values()].some((a) => waitOf(a.sid) === name)) remove(name);
+}
+
 function remove(name) {
   written.delete(name);
   try { fs.unlinkSync(path.join(DIR, name)); } catch (_) {}
@@ -66,13 +106,16 @@ function remove(name) {
 function markBusy(sid) {
   if (!sid) return;
   const name = base(sid);
+  if (!busy.has(name)) remove(`${name}~stopped`);
   busy.add(name);
   write(name, SHORT);
 }
 
-function markIdle(sid) {
+function markIdle(sid, stopped = false) {
   if (!sid) return;
   const name = base(sid);
+  if (stopped && !parents.has(sid)) put(`${name}~stopped`, now());   // first, so it never just looks finished
+  for (const [id, ask] of [...asks]) if (ask.sid === sid) forget(id);
   busy.delete(name);
   remove(name);
   // Its tool calls end with it, and a session's own end takes its subagents along.
@@ -80,14 +123,16 @@ function markIdle(sid) {
   try { files = fs.readdirSync(DIR); } catch (_) {}
   for (const f of files) {
     if (f.startsWith(`${name}~tool-`)) remove(f);
-    if (!parents.has(sid) && f.startsWith(`opencode-${clean(sid)}~`)) remove(f);
+    if (!parents.has(sid) && f.startsWith(`opencode-${clean(sid)}~`) && !f.endsWith("~stopped")) remove(f);
   }
 }
 
 function toolStart(sid, call) {
   if (!sid) return;
   markBusy(sid);
-  write(`${base(sid)}~tool-${clean(call || "call")}`, TOOL);
+  const name = `${base(sid)}~tool-${clean(call || "call")}`;
+  if ([...asks.values()].some((a) => a.tool === name)) return;   // it's the one waiting for an answer
+  write(name, TOOL);
 }
 
 function toolEnd(sid, call) {
@@ -132,13 +177,33 @@ function handle(event) {
       return;
     case "session.idle":
     case "session.execution.succeeded":
-    case "session.execution.interrupted":
     case "session.execution.failed":
     case "session.deleted":
       markIdle(sid || (p.info && p.info.id));
       return;
+    case "session.execution.interrupted":
+      markIdle(sid, p.reason === "user");
+      return;
     case "session.error":
       if (!NOT_THE_END.has(p.error && p.error.name)) markIdle(sid);
+      else if (p.error.name === "MessageAbortedError") put(`${base(sid)}~stopped`, now());   // Esc in 1.x: idle comes next
+      return;
+    case "permission.asked":
+    case "permission.updated":   // before 1.4
+    case "question.asked":
+      asked(p.id, sid, event.location && event.location.directory);
+      return;
+    case "form.created":         // 2.x: its question tool, among others
+      asked(p.form && p.form.id, sid, event.location && event.location.directory);
+      return;
+    case "permission.replied":
+    case "question.replied":
+    case "question.rejected":
+      answered(first(p.requestID, p.permissionID, p.id));
+      return;
+    case "form.replied":
+    case "form.cancelled":
+      answered(p.id);
       return;
     case "session.tool.called":
     case "session.tool.input.started":
@@ -190,7 +255,7 @@ export const Ephedrine = async () => {
 
 export default {
   id: "ephedrine",
-  async server() { return hooks(); },
+  async server(input) { folder = (input && input.directory) || ""; return hooks(); },
   setup(api) {
     const controller = new AbortController();
     const task = (async () => {

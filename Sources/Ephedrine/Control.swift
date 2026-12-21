@@ -87,7 +87,8 @@ extension AppController {
     /// owner-only, all at once (a temp file renamed over it), so a reader
     /// never sees half of one.
     func writeStatus(force: Bool = false) {
-        let live = liveSessions()
+        let sessions = readSessions()
+        let live = sessions.live
         var agents: [String] = []
         for s in live.keys { let n = agentForSession(s).displayName; if !agents.contains(n) { agents.append(n) } }
         let stay: ControlStatus.StayAwake? = manualKeepAwake ? .init(until: nil, indefinite: true)
@@ -96,7 +97,8 @@ extension AppController {
                                  pid: getpid(), enabled: settings.enabled, keepingAwake: awake.systemOn,
                                  headline: statusText(), detail: nextText(), stayAwake: stay, away: awayMode,
                                  workingSessions: live.count, workingAgents: agents.sorted(),
-                                 usage: usageLimits.map(ControlStatus.Usage.init), updatedAt: Date())
+                                 waiting: sessions.waiting.values.sorted { $0.since < $1.since }.map(ControlStatus.Waiting.init),
+                                 usage: allUsageLimits.map(ControlStatus.Usage.init), updatedAt: Date())
         guard force || statusWriteDue(last: lastStatus, lastWrite: lastStatusWrite, next: next, now: Date()) else { return }
         let tmp = statusPath + ".tmp"
         guard fm.createFile(atPath: tmp, contents: next.encoded(), attributes: [.posixPermissions: 0o600]),

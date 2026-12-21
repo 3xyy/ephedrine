@@ -77,6 +77,10 @@ public final class AppSettings: ObservableObject {
     @Published public var soundsQuietOn: Bool { didSet { save(soundsQuietOn, "soundsQuietOn") } }
     @Published public var soundsQuietFrom: Int { didSet { save(soundsQuietFrom, "soundsQuietFrom") } }
     @Published public var soundsQuietTo: Int { didSet { save(soundsQuietTo, "soundsQuietTo") } }
+    /// A notification when an agent has waited for you (SessionWait); its sound is SoundEvent.needsYou.
+    @Published public var notifyNeedsYou: Bool { didSet { save(notifyNeedsYou, "notifyNeedsYou") } }
+    /// Codex's usage limits beside Claude's (it's asked by running `codex app-server`).
+    @Published public var codexUsage: Bool { didSet { save(codexUsage, "codexUsage") } }
     /// Keep a second copy of saved passwords that survives updates (SharedSecret).
     @Published public var keepPasswordsAcrossUpdates: Bool { didSet { save(keepPasswordsAcrossUpdates, "keepPasswordsAcrossUpdates") } }
 
@@ -146,6 +150,8 @@ public final class AppSettings: ObservableObject {
         soundsQuietFrom = minute("soundsQuietFrom", 23 * 60)
         soundsQuietTo = minute("soundsQuietTo", 8 * 60)
         keepPasswordsAcrossUpdates = bool("keepPasswordsAcrossUpdates", false)
+        notifyNeedsYou = bool("notifyNeedsYou", true)
+        codexUsage = bool("codexUsage", true)
     }
 
     public func sound(for event: SoundEvent) -> String { sounds[event.rawValue] ?? event.defaultSound }
