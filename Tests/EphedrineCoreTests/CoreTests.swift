@@ -1699,3 +1699,20 @@ private func awaySleeps(_ a: inout AwaySleep, from: TimeInterval, to: TimeInterv
     // Too early in the window to judge a rate.
     #expect(usagePace(UsageLimit(key: "session", label: "", percent: 50, resetsAt: now.addingTimeInterval(299 * 60)), now: now)?.runsOutAt == nil)
 }
+
+// 2026-12-21: a session that worked on Ephedrine itself printed these words,
+// and the usage sound played. Only the notice itself counts, at the start of its line.
+@Test func talkingAboutALimitIsntOne() {
+    for notice in ["∷ Usage limit reached · set to continue automatically at 7:30pm",
+                   "  ⎿  You've hit your 5-hour limit · resets 1:40am (America/Los_Angeles)",
+                   "You’ve reached your weekly limit · resets 3am",
+                   "Claude usage limit reached. Your limit will reset at 3am"] {
+        #expect(usageLimitVisible("⏺ Working on it\n" + notice + "\n\n❯ "), "\(notice)")
+    }
+    for talk in ["⏺ The new wording is \"Usage limit reached · set to continue automatically at 9:40am\".",
+                 "     \"∷ Usage limit reached · set to continue automatically at 7:30pm\"",
+                 "    #expect(usageLimitVisible(\"You've hit your session limit · resets 3am\"))",
+                 "- Codex says usage limit reached, resets Sunday"] {
+        #expect(!usageLimitVisible(talk + "\n\n❯ "), "\(talk)")
+    }
+}

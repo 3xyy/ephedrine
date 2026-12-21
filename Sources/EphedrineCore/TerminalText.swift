@@ -164,8 +164,16 @@ public func usageLimitVisible(_ text: String) -> Bool {
     // A time to go on from: "resets 3am", or since about 2.1.34x only "set to
     // continue automatically at 9:40am" (no "reset" on screen at all).
     guard t.contains("reset") || t.contains("automatically at") else { return false }
-    return regexGroups("(hit|reached) your [a-z' ]{0,24}limit", t) != nil || t.contains("usage limit reached")
+    // The notice begins its line, after a bullet at most. In the middle of one
+    // it's someone talking about limits (2026-12-21: a session working on
+    // Ephedrine itself set off the usage sound).
+    return t.split(separator: "\n").contains { line in
+        limitNotice.firstMatch(in: String(line), range: NSRange(line.startIndex..., in: line)) != nil
+    }
 }
+
+private let limitNotice = try! NSRegularExpression(
+    pattern: "^[^a-z0-9\"'“‘`]*(claude )?(you['’]ve (hit|reached) your [a-z0-9' -]{0,24}limit|usage limit reached)")
 
 /// True if Claude Code is itself waiting to resume, so there's nothing to type:
 /// "Usage limit reached · continuing automatically at 3am · esc to cancel", and

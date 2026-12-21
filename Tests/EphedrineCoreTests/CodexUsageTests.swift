@@ -12,7 +12,7 @@ private let answer = """
 @Test func codexUsageBecomesMenuRows() throws {
     let now = Date(timeIntervalSince1970: 1_797_840_000)
     let rows = parseCodexUsage(try #require(codexRateLimits(output: answer)), now: now)
-    #expect(rows.map(\.label) == ["Codex (5h)", "Codex (weekly)", "Codex · GPT-5.5 Spark (5h)"])
+    #expect(rows.map(\.label) == ["Codex session (5h)", "Codex weekly", "Codex · GPT-5.5 Spark session (5h)"])
     #expect(rows.map(\.percent) == [96, 65, 3])
     #expect(rows.map(\.key) == ["codex:codex:primary", "codex:codex:secondary", "codex:codex_spark:primary"])
     #expect(rows[0].window == TimeInterval(5 * 3600) && rows[1].window == TimeInterval(7 * 86400))
@@ -31,7 +31,7 @@ private let answer = """
     #expect(row(0, resetsIn: 18000)?.resetsAt == nil)       // nothing used: "in 5 hours" is always 5 hours away
     #expect(row(0, resetsIn: 9000)?.resetsAt != nil)        // rounded down to 0, but running
     #expect(row(1, resetsIn: 18000)?.resetsAt != nil)
-    #expect(row(0, resetsIn: 18000)?.label == "Codex (5h)")  // no per-limit list: the single one
+    #expect(row(0, resetsIn: 18000)?.label == "Codex session (5h)")  // no per-limit list: the single one
 }
 
 @Test func noCodexUsageWithoutAnAnswer() {
@@ -44,8 +44,8 @@ private let answer = """
 }
 
 @Test func codexWindowNames() {
-    #expect(codexWindowName(300 * 60) == "5h" && codexWindowName(10080 * 60) == "weekly")
-    #expect(codexWindowName(43200 * 60) == "30d" && codexWindowName(1440 * 60) == "24h" && codexWindowName(nil) == "limit")
+    #expect(codexWindowName(300 * 60) == "session (5h)" && codexWindowName(10080 * 60) == "weekly")
+    #expect(codexWindowName(43200 * 60) == "(30d)" && codexWindowName(1440 * 60) == "(24h)" && codexWindowName(nil) == "limit")
 }
 
 @Test func codexIsAskedOnlyWhenItMatters() {

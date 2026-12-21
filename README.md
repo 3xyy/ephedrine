@@ -39,6 +39,7 @@ I wanted to start a long Claude Code task, close the lid, and come back to finis
 - Keeps the Mac awake while any Claude Code session is busy, subagents and long tool calls included.
 - Also Codex and OpenCode. Codex has hooks like Claude Code's, so the same setup covers the Codex CLI, the Codex app and T3 Code. OpenCode gets a small plugin. Claude Code inside the Claude desktop app or T3 Code uses Claude Code's own hooks.
 - Other agents (Aider, Gemini CLI, Amp, Cursor Agent, Goose, Copilot CLI and more) count as working while they keep the processor busy. Their terminals no longer count as "a command is running".
+- When an agent asks you something or wants permission and you haven't answered for 6 seconds, you get a notification and a ping. After 5 minutes (30 for a permission) it stops counting as work, so an unanswered question can't keep the Mac awake for hours.
 - When the last session finishes, it waits until you've been idle for your display-sleep time, shows a 10 second warning you can cancel, and sleeps the Mac.
 - "Stay awake" (menu bar menu or Settings) keeps the Mac awake for 30 minutes, 1 or 2 hours, or until you turn it off. "Custom..." takes any number of days, hours and minutes, up to 30 days. While a timer runs the menu has Add 30 minutes, Add 1 hour and Add time, and the menu bar counts down as `1:05:00`, or `2d 3h` once it's more than a day. When the timer runs out you get a notification.
 
@@ -68,6 +69,8 @@ Optional, for Terminal.app and cmux.
 ### Usage meter
 
 Your Claude session and weekly limits show in the menu, with an alert at a level you pick, once per limit until it resets. A mark on each bar shows how far through the 5 hours or 7 days you are ("Now: 4 hr 21 min of 5 hr", "Now: day 2 of 7"), so a bar past the mark means you're using it faster than it refills. When you are, the line under it says when you'd run out at that pace.
+
+If you use Codex, its limits show below Claude's with the same marks and the same alert. Ephedrine asks the Codex CLI for them (`codex app-server`), when you open the menu and every ten minutes while Codex works. Codex signs in by itself; Ephedrine doesn't see that sign-in. A switch in Settings turns it off.
 
 ### Battery and heat safety
 
@@ -138,7 +141,9 @@ The heat setting uses macOS's thermal pressure level (Warm, Hot, Very hot) becau
 
 ### Knowing Claude is working
 
-Claude Code runs a small hook script when you send a prompt, around every tool call, when a subagent starts and ends, and when it stops. The script keeps a marker file per session in `~/.claude/ephedrine/sessions` holding an expiry time, and the app checks every 3 seconds. A tool call or a subagent gets a two hour lease so a long build or agent can't time out halfway; the next hook shortens it again. A background agent stays counted after the main turn ends, until it finishes. Ctrl-C fires no hook, so a cancelled prompt just expires (or use "Claude is done" in Settings).
+Claude Code runs a small hook script when you send a prompt, around every tool call, when a subagent starts and ends, and when it stops. The script keeps a marker file per session in `~/.claude/ephedrine/sessions` holding an expiry time, and the app checks every 3 seconds. A tool call or a subagent gets a two hour lease so a long build or agent can't time out halfway; the next hook shortens it again. A background agent stays counted after the main turn ends, until it finishes. Esc and Ctrl-C end a session's turn at once with Claude Code 2.1.335 or later; an older one fires no hook for them, so a cancelled prompt just expires (or use "Claude is done" in Settings).
+
+A session waiting for you gets a `~wait` marker from Claude Code's notification hook, Codex's permission hook or OpenCode's events, and any later hook of that session clears it. Approving a command fires no hook until the command is done, so once you've touched the Mac a permission no longer counts as waiting: a build you just approved is never mistaken for one that wasn't.
 
 Codex fires the same hooks with the same fields, plus one when you press Esc, so it runs the same script and its markers are named `codex-<session>`. `ephedrine agents` adds them to `~/.codex/hooks.json` (or `config.toml` if there's no `hooks.json`) together with the trust entries Codex wants, so you don't have to approve them in `/hooks`. The OpenCode plugin (`~/.config/opencode/plugins/ephedrine.js`) writes `opencode-<session>` markers from OpenCode's own events. For any other agent, Ephedrine adds up the processor time of the agent and everything it started, every 30 seconds, and counts it as working above 5% of one core. An idle agent uses about 2%.
 
@@ -198,7 +203,7 @@ Ephedrine answers `ephedrine://` links, so Raycast, Shortcuts, a script or `open
 
 For example `open "ephedrine://stay-awake?minutes=60"`. Anything else is refused and logged. A browser asks before it opens one of these, and none of them can change a setting other than the main switch or run anything. When a link turns the main switch off you get a notification with a button to turn it back on.
 
-While it runs, Ephedrine keeps `~/.claude/ephedrine/status.json` (readable only by you) up to date: the menu's headline, whether it's keeping the Mac awake, the Stay awake timer, away mode, which agents are working, and your Claude usage limits as the menu shows them. It's removed on quit; check `pid` too, in case Ephedrine didn't get to quit cleanly.
+While it runs, Ephedrine keeps `~/.claude/ephedrine/status.json` (readable only by you) up to date: the menu's headline, whether it's keeping the Mac awake, the Stay awake timer, away mode, which agents are working, which wait for you and in which folder, and your usage limits as the menu shows them. It's removed on quit; check `pid` too, in case Ephedrine didn't get to quit cleanly.
 
 ## Advanced features
 

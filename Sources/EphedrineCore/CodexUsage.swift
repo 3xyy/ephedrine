@@ -48,19 +48,20 @@ public func parseCodexUsage(_ result: [String: Any], now: Date) -> [UsageLimit] 
             // With nothing used the window hasn't started: Codex then says "resets a
             // full window from now", a time that moves with every question.
             if used == 0, let r = reset, let window, r.timeIntervalSince(now) > window - 300 { reset = nil }
-            out.append(UsageLimit(key: "codex:\(id):\(slot)", label: "\(name) (\(codexWindowName(window)))",
+            out.append(UsageLimit(key: "codex:\(id):\(slot)", label: "\(name) \(codexWindowName(window))",
                                   percent: used, resetsAt: reset, window: window))
         }
     }
     return out
 }
 
-/// "5h", "weekly", or the length for any other window.
+/// "session (5h)" and "weekly" like Claude's, or the length of any other window.
 func codexWindowName(_ window: TimeInterval?) -> String {
     guard let window, window > 0 else { return "limit" }
     if window == 7 * 86400 { return "weekly" }
     let hours = Int((window / 3600).rounded())
-    return hours >= 48 && hours % 24 == 0 ? "\(hours / 24)d" : "\(max(1, hours))h"
+    if hours == 5 { return "session (5h)" }
+    return hours >= 48 && hours % 24 == 0 ? "(\(hours / 24)d)" : "(\(max(1, hours))h)"
 }
 
 /// Whether to ask Codex again. It starts a process each time (about half a

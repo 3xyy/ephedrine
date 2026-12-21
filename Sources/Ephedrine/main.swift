@@ -1977,7 +1977,9 @@ if let i = CommandLine.arguments.firstIndex(of: "--render-usage"), i + 1 < Comma
     let now = Date()
     let sample = [UsageLimit(key: "session", label: "Session (5h)", percent: 99, resetsAt: now.addingTimeInterval(39 * 60)),
                   UsageLimit(key: "weekly_all", label: "Weekly · all models", percent: 20, resetsAt: now.addingTimeInterval(6.4 * 86400)),
-                  UsageLimit(key: "weekly_scoped:Fable", label: "Fable only", percent: 0, resetsAt: now.addingTimeInterval(6.4 * 86400))]
+                  UsageLimit(key: "weekly_scoped:Fable", label: "Fable only", percent: 0, resetsAt: now.addingTimeInterval(6.4 * 86400)),
+                  UsageLimit(key: "codex:codex:primary", label: "Codex session (5h)", percent: 0, resetsAt: nil, window: 5 * 3600),
+                  UsageLimit(key: "codex:codex:secondary", label: "Codex weekly", percent: 65, resetsAt: now.addingTimeInterval(2.1 * 86400), window: 7 * 86400)]
     _ = NSApplication.shared   // AppKit drawing needs the app object
     let view = UsageView()
     view.update(rows: sample.map { l in
