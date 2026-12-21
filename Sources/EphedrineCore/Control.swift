@@ -118,7 +118,7 @@ public struct ControlStatus: Codable, Equatable, Sendable {
         public var resetsAt: Date?
         public var windowSeconds: Double?   // 5 hours, 7 days; null for a kind we don't know
         public init(_ l: UsageLimit) {
-            label = l.label; percent = l.percent; resetsAt = l.resetsAt; windowSeconds = usageWindow(forKey: l.key)
+            label = l.label; percent = l.percent; resetsAt = l.resetsAt; windowSeconds = l.window
         }
         private enum CodingKeys: String, CodingKey { case label, percent, resetsAt, windowSeconds }
         public func encode(to encoder: Encoder) throws {

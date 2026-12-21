@@ -10,10 +10,13 @@ public struct UsageLimit: Equatable {
     public let percent: Double
     public let resetsAt: Date?
     public let severity: String?  // API's own rating ("normal", …) when present
+    public let window: TimeInterval?   // how long the limit's window is, when known
 
-    public init(key: String, label: String, percent: Double, resetsAt: Date?, severity: String? = nil) {
+    public init(key: String, label: String, percent: Double, resetsAt: Date?, severity: String? = nil,
+                window: TimeInterval? = nil) {
         self.key = key; self.label = label; self.percent = percent
         self.resetsAt = resetsAt; self.severity = severity
+        self.window = window ?? usageWindow(forKey: key)
     }
 }
 
@@ -133,7 +136,7 @@ public struct UsagePace: Equatable, Sendable {
 }
 
 public func usagePace(_ l: UsageLimit, now: Date) -> UsagePace? {
-    guard let window = usageWindow(forKey: l.key), let reset = l.resetsAt else { return nil }
+    guard let window = l.window, let reset = l.resetsAt else { return nil }
     let left = reset.timeIntervalSince(now)
     guard left > 0, left <= window + 300 else { return nil }   // a reset past or further than a window: no marker
     let done = max(0, window - left)
