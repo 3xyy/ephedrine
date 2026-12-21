@@ -59,6 +59,11 @@ public enum ClaudeErrorStatus: Equatable {
     case skipped(String)      // an error is showing but we won't answer it, and why (for the log)
 }
 
+/// The bullet Claude Code puts before a message: "⏺" (or "●" where the font
+/// lacks it), and "∷" on errors and notices since about 2.1.34x (2026-12-10:
+/// "∷ API Error: Can't reach the API server (ENOTFOUND)" went unanswered).
+private let messageBullets: Set<Character> = ["⏺", "●", "∷"]
+
 /// A real Claude Code error is its own message at the left edge: "⏺ API
 /// Error: …" (older versions: "API Error: …", "Unable to connect to API").
 /// Matching the words anywhere would also catch Claude's own prose about an
@@ -66,7 +71,7 @@ public enum ClaudeErrorStatus: Equatable {
 /// into a session that's fine. `line` is lowercased.
 private func isAPIErrorLine(_ line: String) -> Bool {
     var s = Substring(line)
-    if s.hasPrefix("⏺ ") || s.hasPrefix("● ") { s = s.dropFirst(2) }
+    if let f = s.first, messageBullets.contains(f), s.dropFirst().first == " " { s = s.dropFirst(2) }
     return s.hasPrefix("api error") || s.hasPrefix("unable to connect to api")
 }
 
@@ -104,7 +109,7 @@ public func lineShapes(_ lines: [String]) -> String {
         if l.hasPrefix("──") || f == "╭" || f == "╰" { return "─" }
         if isPromptWithText(raw) { return "P" }
         if f == "❯" || f == ">" { return "❯" }
-        if f == "⏺" || f == "●" { return "⏺" }
+        if messageBullets.contains(f) { return "⏺" }
         if f == "⎿" { return "⎿" }
         if f == "※" { return "※" }
         if "✻✶✳✢✽·*".contains(f) { return "✻" }
@@ -131,7 +136,7 @@ public func claudeWorkingVisible(_ text: String) -> Bool {
     // (an "⎿ Interrupted" included) and Claude Code is still on screen (not
     // quit back to the shell).
     if let newest = lines.last(where: { l in
-        l.trimmingCharacters(in: .whitespaces).first.map { "✻✶✳✢✽·*⏺●⎿".contains($0) } ?? false
+        l.trimmingCharacters(in: .whitespaces).first.map { "✻✶✳✢✽·*⎿".contains($0) || messageBullets.contains($0) } ?? false
     }), backgroundAgentsLine.firstMatch(in: newest, range: NSRange(newest.startIndex..., in: newest)) != nil,
        claudeUIVisible(text) {
         return true
@@ -156,14 +161,22 @@ public func claudeRetryingVisible(_ text: String) -> Bool {
 /// older "usage limit reached" wording.
 public func usageLimitVisible(_ text: String) -> Bool {
     let t = tail(text, 25).lowercased()
-    guard t.contains("reset") else { return false }
+    // A time to go on from: "resets 3am", or since about 2.1.34x only "set to
+    // continue automatically at 9:40am" (no "reset" on screen at all).
+    guard t.contains("reset") || t.contains("automatically at") else { return false }
     return regexGroups("(hit|reached) your [a-z' ]{0,24}limit", t) != nil || t.contains("usage limit reached")
 }
 
-/// True if Claude Code is itself waiting to resume ("Usage limit reached ·
-/// continuing automatically at 3am · esc to cancel"), so there's nothing to type.
+/// True if Claude Code is itself waiting to resume, so there's nothing to type:
+/// "Usage limit reached · continuing automatically at 3am · esc to cancel", and
+/// since about 2.1.34x "Usage limit reached · set to continue automatically at
+/// 9:40am", "Continuing shortly", "… continues automatically when it resets".
+/// Not the limit menu's "Wait here, then continue automatically": that one
+/// still has to be picked.
 public func claudeAutoResumeVisible(_ text: String) -> Bool {
-    tail(text, 25).lowercased().contains("continuing automatically")
+    let t = tail(text, 25).lowercased()
+    return ["continuing automatically", "set to continue automatically", "continuing shortly",
+            "continues automatically when"].contains { t.contains($0) }
 }
 
 public enum LimitChoice: Equatable {

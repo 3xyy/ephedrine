@@ -240,6 +240,9 @@ private let backgroundAgentScreen = """
     // line on screen with nothing Claude-shaped after it.
     #expect(!claudeWorkingVisible(backgroundAgentScreen.replacingOccurrences(
         of: line, with: line + "\n  ⎿  Interrupted · What should Claude do instead?")))
+    // Claude Code 2.1.34x draws that as "∷ Interrupted …" (2026-12-18 in the log).
+    #expect(!claudeWorkingVisible(backgroundAgentScreen.replacingOccurrences(
+        of: line, with: line + "\n\n∷ Interrupted · What should Claude do instead?")))
     #expect(!claudeWorkingVisible("""
     ⏺ The migration and deploy steps are still waiting on you.
 
@@ -258,6 +261,9 @@ private let backgroundAgentScreen = """
     #expect(usageLimitVisible("Usage limit reached · continuing automatically at 3am · esc to cancel\nresets 3am"))
     #expect(!usageLimitVisible("user@mac ~ % echo done"))
     #expect(!usageLimitVisible("You've hit your session limit"))   // no reset → not the wall
+    // 2026-12-09/10, Claude Code 2.1.34x: no "reset" on screen, only the time it goes on.
+    #expect(usageLimitVisible("∷ Usage limit reached · set to continue automatically at 7:30pm"))
+    #expect(!usageLimitVisible("∷ Usage limit reached"))
 }
 
 let limitMenuStopFirst = """
@@ -323,6 +329,24 @@ You've hit your session limit · resets 3am (America/Los_Angeles)
 @Test func claudeAutoResumeDetection() {
     #expect(claudeAutoResumeVisible("Usage limit reached · continuing automatically at 3am · esc to cancel"))
     #expect(!claudeAutoResumeVisible(limitMenuStopFirst))
+}
+
+// 2026-12-10 14:05Z: Claude Code said "∷ Usage limit reached · set to continue
+// automatically at 9:40am" and Ephedrine still planned to type continue.
+@Test func claudeAutoResumeNewWordings() {
+    #expect(claudeAutoResumeVisible("∷ Usage limit reached · set to continue automatically at 9:40am" + claudeFooter))
+    #expect(claudeAutoResumeVisible("∷ Usage limit reached again · set to continue automatically at 2pm"))
+    #expect(claudeAutoResumeVisible("Continuing shortly"))
+    #expect(claudeAutoResumeVisible("Your session limit continues automatically when it resets"))
+    // The menu option still has to be picked: it isn't Claude resuming by itself yet.
+    let menu = """
+    You've hit your session limit · resets 3am (America/Los_Angeles)
+
+    ❯ 1. Stop and wait for limit to reset
+      2. Wait here, then continue automatically when the limit resets
+    """
+    #expect(!claudeAutoResumeVisible(menu))
+    #expect(parseResetTime("∷ Usage limit reached · set to continue automatically at 9:40am") != nil)
 }
 
 @Test func claudeUIVisibleInPermissionModes() {
@@ -1188,6 +1212,26 @@ private let claudeFooter = "\n────────────────�
 
 @Test func errorStatusUnanswered() {
     #expect(claudeErrorStatus("⏺ API Error: Can't reach the API server (ENOTFOUND)" + claudeFooter) == .unanswered)
+}
+
+// 2026-12-10 16:20:49Z: Claude Code 2.1.34x drew the error's bullet as "∷"
+// and the outage went unanswered for over an hour (the screen, from the log).
+@Test func errorWithNewBulletIsAnswered() {
+    let screen = "⏺ Background command \"Re-arm the request watcher\" failed with exit code 1\n\n"
+        + "∷ API Error: Can't reach the API server — check your internet or DNS (ENOTFOUND)\n\n"
+        + "  ✔ Update installed · /restart to apply" + claudeFooter
+    #expect(claudeErrorStatus(screen) == .unanswered)
+    // And a "∷" message after an error means Claude said more, like "⏺" does.
+    let later = "⏺ API Error: boom\n\n∷ Interrupted · What should Claude do instead?\n" + claudeFooter
+    guard case .skipped(let why) = claudeErrorStatus(later) else { Issue.record("expected skipped"); return }
+    #expect(why.contains("said more"))
+    #expect(lineShapes(["∷ Interrupted"]) == "⏺")
+    // Prose that starts with the glyph but no space isn't a message.
+    #expect(claudeErrorStatus("∷API Error: boom" + claudeFooter) == .none)
+    // "Went to sleep" with the new bullet is still the owner's own sleep.
+    let slept = "∷ API Error: Your computer went to sleep mid-response. The response above may be incomplete." + claudeFooter
+    #expect(claudeErrorStatus(slept) != .unanswered)
+    #expect(claudeErrorStatus(slept, sleepWasOurs: true) == .unanswered)
 }
 
 @Test func errorStatusReasons() {
