@@ -18,6 +18,17 @@
 	<string>1.3.5</string>
 	<key>CFBundleVersion</key>
 	<string>11</string>
+	<key>CFBundleURLTypes</key>
+	<array>
+		<dict>
+			<key>CFBundleURLName</key>
+			<string>io.github.3xyy.ephedrine</string>
+			<key>CFBundleURLSchemes</key>
+			<array>
+				<string>ephedrine</string>
+			</array>
+		</dict>
+	</array>
 	<key>LSMinimumSystemVersion</key>
 	<string>14.4</string>
 	<key>LSUIElement</key>

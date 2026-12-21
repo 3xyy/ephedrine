@@ -1658,3 +1658,44 @@ private func awaySleeps(_ a: inout AwaySleep, from: TimeInterval, to: TimeInterv
     #expect(AppSettings(defaults: d).menuBarIconStyle == .state)
     #expect(MenuBarIconStyle.allCases.map(\.label) == ["Match the menu bar", "Orange spark", "Color by state"])
 }
+
+// ── Usage pacing (the "Now" marker on each bar, as on claude.ai) ──
+
+@Test func usagePaceForTheSession() {
+    let now = Date(timeIntervalSince1970: 1_000_000)
+    // claude.ai's screenshot 2026-12-21: 99% used, resets in 39 min: "Now: 4 hr 21 min of 5 hr".
+    let s = UsageLimit(key: "session", label: "Session (5h)", percent: 99, resetsAt: now.addingTimeInterval(39 * 60))
+    let p = usagePace(s, now: now)!
+    #expect(p.nowText == "Now: 4 hr 21 min of 5 hr")
+    #expect(abs(p.elapsed - 261.0 / 300.0) < 0.0001)
+    #expect(p.runsOutAt != nil && p.runsOutAt! < s.resetsAt!)          // 1% left at this rate goes before the reset
+    // 20% used half-way through: on pace, no run-out.
+    let calm = UsageLimit(key: "session", label: "", percent: 20, resetsAt: now.addingTimeInterval(150 * 60))
+    #expect(usagePace(calm, now: now)?.runsOutAt == nil)
+    // 60% used a quarter of the way: runs out at 1h15 + (40 / (60/75min)) = 50 min from now.
+    let fast = UsageLimit(key: "session", label: "", percent: 60, resetsAt: now.addingTimeInterval(225 * 60))
+    #expect(usagePace(fast, now: now)?.runsOutAt == now.addingTimeInterval(50 * 60))
+    #expect(usagePace(UsageLimit(key: "session", label: "", percent: 0, resetsAt: now.addingTimeInterval(290 * 60)),
+                      now: now)?.nowText == "Now: 10 min of 5 hr")
+}
+
+@Test func usagePaceForWeeklyLimits() {
+    let now = Date(timeIntervalSince1970: 1_000_000)
+    let w = UsageLimit(key: "weekly_all", label: "", percent: 20, resetsAt: now.addingTimeInterval(6.5 * 86400))
+    #expect(usagePace(w, now: now)?.nowText == "Now: day 1 of 7")
+    let fable = UsageLimit(key: "weekly_scoped:Fable", label: "", percent: 0, resetsAt: now.addingTimeInterval(1 * 3600))
+    #expect(usagePace(fable, now: now)?.nowText == "Now: day 7 of 7")
+    #expect(usageWindow(forKey: "session:Claude Code") == TimeInterval(5 * 3600))   // a scoped limit keeps its kind's window
+    #expect(usagePace(UsageLimit(key: "seven_day_opus", label: "", percent: 5, resetsAt: now.addingTimeInterval(3 * 86400)),
+                      now: now)?.nowText == "Now: day 5 of 7")
+}
+
+@Test func noPaceWithoutAWindowOrAReset() {
+    let now = Date(timeIntervalSince1970: 1_000_000)
+    #expect(usagePace(UsageLimit(key: "session", label: "", percent: 5, resetsAt: nil), now: now) == nil)
+    #expect(usagePace(UsageLimit(key: "mystery", label: "", percent: 5, resetsAt: now.addingTimeInterval(60)), now: now) == nil)
+    #expect(usagePace(UsageLimit(key: "session", label: "", percent: 5, resetsAt: now.addingTimeInterval(-60)), now: now) == nil)
+    #expect(usagePace(UsageLimit(key: "session", label: "", percent: 5, resetsAt: now.addingTimeInterval(9 * 3600)), now: now) == nil)
+    // Too early in the window to judge a rate.
+    #expect(usagePace(UsageLimit(key: "session", label: "", percent: 50, resetsAt: now.addingTimeInterval(299 * 60)), now: now)?.runsOutAt == nil)
+}

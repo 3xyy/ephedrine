@@ -67,7 +67,7 @@ Optional, for Terminal.app and cmux.
 
 ### Usage meter
 
-Your Claude session and weekly limits show in the menu, with an alert at a level you pick, once per limit until it resets.
+Your Claude session and weekly limits show in the menu, with an alert at a level you pick, once per limit until it resets. A mark on each bar shows how far through the 5 hours or 7 days you are ("Now: 4 hr 21 min of 5 hr", "Now: day 2 of 7"), so a bar past the mark means you're using it faster than it refills. When you are, the line under it says when you'd run out at that pace.
 
 ### Battery and heat safety
 
@@ -181,6 +181,24 @@ The app is ad-hoc signed because I don't have an Apple Developer ID. macOS ties 
 The same goes for a cmux or hotspot password you saved: after an upgrade Ephedrine can't read it until you type it again, and until then it isn't watching cmux. If you'd rather not retype it, turn on "Keep saved passwords across updates" in Settings, Claude Code. Ephedrine then keeps a second copy in your keychain that macOS's own `security` tool can read, which no upgrade changes. The trade-off is that any program running as you can read that copy the same way without being asked, so it's off unless you turn it on. Turning it off removes the copies.
 
 One private API is involved: `SACLockScreenImmediate` (login.framework) locks the screen when the lid closes. If a macOS update removes it, that feature logs an error and everything else carries on. (DisplayServices is only used to put the brightness back if an older version was interrupted while it had dimmed the screen.)
+
+## Control it from other apps
+
+Ephedrine answers `ephedrine://` links, so Raycast, Shortcuts, a script or `open` in Terminal can drive it:
+
+| Link | Does |
+|---|---|
+| `ephedrine://stay-awake` | Stay awake until you turn it off |
+| `ephedrine://stay-awake?minutes=90` | Stay awake for 90 minutes (1 to 43200) |
+| `ephedrine://stay-awake/add?minutes=30` | Add 30 minutes, or start a timer if none is running |
+| `ephedrine://stay-awake/off` | Turn Stay awake off |
+| `ephedrine://away/on`, `/off`, `/toggle` | I'm leaving, I'm back |
+| `ephedrine://keep-awake/on`, `/off`, `/toggle` | The main "keep awake while Claude works" switch |
+| `ephedrine://settings` | Open Settings |
+
+For example `open "ephedrine://stay-awake?minutes=60"`. Anything else is refused and logged. A browser asks before it opens one of these, and none of them can change a setting other than the main switch or run anything.
+
+While it runs, Ephedrine keeps `~/.claude/ephedrine/status.json` (readable only by you) up to date: the menu's headline, whether it's keeping the Mac awake, the Stay awake timer, away mode, and which agents are working. It's removed on quit; check `pid` too, in case Ephedrine didn't get to quit cleanly.
 
 ## Advanced features
 

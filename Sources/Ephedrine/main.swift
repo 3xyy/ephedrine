@@ -189,6 +189,8 @@ final class AppController: NSObject, NSApplicationDelegate, NSMenuDelegate, UNUs
     var detectorScanInFlight = false
     var armed = false
     var awayMode = false
+    var lastStatus: ControlStatus?       // status.json as last written (Control.swift)
+    var lastStatusWrite: Date?
     var awayReturn: AwayReturn?
     var lastAwayReturnByInput: Date?
     var pausedProcesses: [PausedProcess] = []   // what suspendApps stopped, apps before their helpers
@@ -314,6 +316,7 @@ final class AppController: NSObject, NSApplicationDelegate, NSMenuDelegate, UNUs
         restoreLidExtras(endingHold: true)   // and disarm the watchdog's unmute: a waiting device isn't its business
         releaseLowPower("quitting")          // before the lid: with it shut, the Mac can sleep the moment sleep is allowed
         releaseLidOnQuit()
+        removeStatus()   // readers then know it isn't running (they also check the pid)
         logLine("Ephedrine quit")
         flushLog()
     }
@@ -576,6 +579,7 @@ final class AppController: NSObject, NSApplicationDelegate, NSMenuDelegate, UNUs
                 DispatchQueue.main.async { self?.scanning = false }
             }
         }
+        writeStatus()
     }
 
     /// Runs on continueQueue. Detects stopped API errors in Terminal tabs and
@@ -1363,11 +1367,15 @@ final class AppController: NSObject, NSApplicationDelegate, NSMenuDelegate, UNUs
 
     func updateUsageView() {
         guard let uv = usageView else { return }
-        let rows = usageLimits.map {
-            UsageView.Row(label: $0.label, percent: $0.percent,
-                          detail: String(format: "%.0f%%", $0.percent)
-                              + ($0.resetsAt.map { " · resets \(clockStr($0))" } ?? ""),
-                          level: usageLevel(percent: $0.percent, severity: $0.severity))
+        let now = Date()
+        let rows = usageLimits.map { l -> UsageView.Row in
+            let pace = usagePace(l, now: now)
+            return UsageView.Row(label: l.label, percent: l.percent,
+                                 detail: String(format: "%.0f%%", l.percent)
+                                     + (l.resetsAt.map { " · resets \(clockStr($0))" } ?? ""),
+                                 level: usageLevel(percent: l.percent, severity: l.severity),
+                                 pace: pace?.elapsed,
+                                 paceText: pace.map { p in p.nowText + (p.runsOutAt.map { " · at this pace, out by \(clockStr($0))" } ?? "") })
         }
         let status: String
         if usageFetching { status = "refreshing…" }
@@ -1920,6 +1928,42 @@ if CommandLine.arguments.contains("--restore-app-nap") {
 
 // Tries the copy that survives updates on a throwaway item: store, read back, remove.
 // Says whether this Mac's security tool does what "Keep saved passwords across updates" needs.
+// Draws the usage rows with sample numbers (claude.ai's own example) into a PNG,
+// to look at the bars without opening the menu: Ephedrine --render-usage out.png
+if let i = CommandLine.arguments.firstIndex(of: "--render-usage"), i + 1 < CommandLine.arguments.count {
+    let now = Date()
+    let sample = [UsageLimit(key: "session", label: "Session (5h)", percent: 99, resetsAt: now.addingTimeInterval(39 * 60)),
+                  UsageLimit(key: "weekly_all", label: "Weekly · all models", percent: 20, resetsAt: now.addingTimeInterval(6.4 * 86400)),
+                  UsageLimit(key: "weekly_scoped:Fable", label: "Fable only", percent: 0, resetsAt: now.addingTimeInterval(6.4 * 86400))]
+    _ = NSApplication.shared   // AppKit drawing needs the app object
+    let view = UsageView()
+    view.update(rows: sample.map { l in
+        let p = usagePace(l, now: now)
+        return UsageView.Row(label: l.label, percent: l.percent,
+                             detail: String(format: "%.0f%%", l.percent) + (l.resetsAt.map { " · resets \(clockStr($0))" } ?? ""),
+                             level: usageLevel(percent: l.percent), pace: p?.elapsed,
+                             paceText: p.map { q in q.nowText + (q.runsOutAt.map { " · at this pace, out by \(clockStr($0))" } ?? "") })
+    }, status: "just now", message: nil)
+    view.appearance = NSAppearance(named: .darkAqua)
+    let scale: CGFloat = 2
+    let rep = NSBitmapImageRep(bitmapDataPlanes: nil, pixelsWide: Int(view.bounds.width * scale),
+                               pixelsHigh: Int(view.bounds.height * scale), bitsPerSample: 8, samplesPerPixel: 4,
+                               hasAlpha: true, isPlanar: false, colorSpaceName: .deviceRGB, bytesPerRow: 0, bitsPerPixel: 0)!
+    rep.size = view.bounds.size
+    NSGraphicsContext.saveGraphicsState()
+    let cg = NSGraphicsContext(bitmapImageRep: rep)!.cgContext
+    cg.translateBy(x: 0, y: view.bounds.height); cg.scaleBy(x: 1, y: -1)   // the view draws top-down, as in the menu
+    NSGraphicsContext.current = NSGraphicsContext(cgContext: cg, flipped: true)
+    NSAppearance(named: .darkAqua)!.performAsCurrentDrawingAppearance {
+        NSColor(white: 0.16, alpha: 1).setFill()
+        view.bounds.fill()
+        view.draw(view.bounds)
+    }
+    NSGraphicsContext.restoreGraphicsState()
+    try? rep.representation(using: .png, properties: [:])?.write(to: URL(fileURLWithPath: CommandLine.arguments[i + 1]))
+    exit(0)
+}
+
 // Self-check from a shell: the agents' setup states and what the "agents"
 // detector sees right now (two samples 3 s apart). Prints, exits.
 if CommandLine.arguments.contains("--check-agents") {

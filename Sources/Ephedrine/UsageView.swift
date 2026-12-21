@@ -11,6 +11,8 @@ final class UsageView: NSView {
         let percent: Double
         let detail: String    // "38% · resets 1:10 AM"
         let level: UsageLevel
+        var pace: Double? = nil      // 0...1 of the window gone by: a marker on the bar
+        var paceText: String? = nil  // "Now: 4 hr 21 min of 5 hr · runs out about 2:10 AM"
     }
 
     var onClick: (() -> Void)?
@@ -24,24 +26,28 @@ final class UsageView: NSView {
     private static let rowLabelH: CGFloat = 15
     private static let rowGap: CGFloat = 9
     private static let rowH: CGFloat = 25
+    private static let paceH: CGFloat = 14   // the "Now: …" line under a bar
 
     init() {
-        super.init(frame: NSRect(x: 0, y: 0, width: MenuMetrics.width, height: Self.height(rows: 0)))
+        super.init(frame: NSRect(x: 0, y: 0, width: MenuMetrics.width, height: Self.height(rows: [])))
         setAccessibilityRole(.button)
     }
     required init?(coder: NSCoder) { fatalError() }
 
     override var isFlipped: Bool { true }
 
-    private static func height(rows: Int) -> CGFloat {
-        topPad + headerH + (rows == 0 ? 17 : 5 + CGFloat(rows) * rowH + CGFloat(rows - 1) * rowGap) + 6
+    private static func rowHeight(_ r: Row) -> CGFloat { rowH + (r.paceText == nil ? 0 : paceH) }
+
+    private static func height(rows: [Row]) -> CGFloat {
+        topPad + headerH + (rows.isEmpty ? 17 : 5 + rows.map(rowHeight).reduce(0, +) + CGFloat(rows.count - 1) * rowGap) + 6
     }
 
     func update(rows: [Row], status: String, message: String?) {
         self.rows = rows; self.status = status; self.message = message
-        let h = Self.height(rows: message == nil ? rows.count : 0)
+        let h = Self.height(rows: message == nil ? rows : [])
         if frame.height != h { setFrameSize(NSSize(width: MenuMetrics.width, height: h)) }
-        setAccessibilityLabel(message ?? rows.map { "\($0.label) \($0.detail)" }.joined(separator: ", "))
+        setAccessibilityLabel(message ?? rows.map { "\($0.label) \($0.detail)" + ($0.paceText.map { ", \($0)" } ?? "") }
+            .joined(separator: ", "))
         needsDisplay = true
     }
 
@@ -88,8 +94,9 @@ final class UsageView: NSView {
             text(m, size: 12, color: .secondaryLabelColor).draw(at: NSPoint(x: x, y: top0 + 1))
             return
         }
-        for (i, r) in rows.enumerated() {
-            let top = top0 + 5 + CGFloat(i) * (Self.rowH + Self.rowGap)
+        var top = top0 + 5
+        for r in rows {
+            defer { top += Self.rowHeight(r) + Self.rowGap }
             text(r.label, size: 12, color: .labelColor).draw(at: NSPoint(x: x, y: top))
             let d = text(r.detail, size: 11, color: .secondaryLabelColor)
             d.draw(at: NSPoint(x: x + w - d.size().width, y: top + 1))
@@ -102,6 +109,16 @@ final class UsageView: NSView {
                 var fill = track; fill.size.width = max(track.height, track.width * frac)
                 barColor(r.level).setFill()
                 NSBezierPath(roundedRect: fill, xRadius: 2.5, yRadius: 2.5).fill()
+            }
+            // Where "now" is in the window: use ahead of the marker is ahead of pace.
+            if let p = r.pace {
+                let mx = track.minX + track.width * CGFloat(min(max(p, 0), 1))
+                let tick = NSRect(x: min(max(mx - 1, track.minX), track.maxX - 2), y: track.midY - 5, width: 2, height: 10)
+                NSColor.labelColor.setFill()
+                NSBezierPath(roundedRect: tick, xRadius: 1, yRadius: 1).fill()
+            }
+            if let t = r.paceText {
+                text(t, size: 10, color: .tertiaryLabelColor).draw(at: NSPoint(x: x, y: track.maxY + 3))
             }
         }
     }

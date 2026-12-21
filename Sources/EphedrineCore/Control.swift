@@ -52,7 +52,7 @@ public func parseControlURL(_ url: URL) -> Result<ControlCommand, ControlURLErro
     guard minuteItems.count <= 1 else { return .failure(.unexpectedQuery) }
     var minutes: Int?
     if let item = minuteItems.first {
-        guard let v = item.value, !v.isEmpty, v.allSatisfy(\.isASCII), v.allSatisfy(\.isNumber), let n = Int(v),
+        guard let v = item.value, v.allSatisfy(\.isNumber), let n = Int(v),
               (1...controlMaxMinutes).contains(n) else { return .failure(.badMinutes) }
         minutes = n
     }

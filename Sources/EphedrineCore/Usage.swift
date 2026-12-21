@@ -113,3 +113,47 @@ public struct UsageAlertTracker: Codable, Equatable {
         return fire
     }
 }
+
+// ── Pacing: how far through its window each limit is ──
+
+/// How long a limit's window is: 5 hours for the session, 7 days for the
+/// weekly ones (all models, or one model's). Nil for a kind we don't know.
+public func usageWindow(forKey key: String) -> TimeInterval? {
+    let kind = key.components(separatedBy: ":")[0]
+    if kind == "session" || kind == "five_hour" { return 5 * 3600 }
+    if kind.hasPrefix("weekly") || kind.hasPrefix("seven_day") { return 7 * 86400 }
+    return nil
+}
+
+/// Where "now" sits in a limit's window, as claude.ai's usage page shows it.
+public struct UsagePace: Equatable, Sendable {
+    public let elapsed: Double     // 0...1 of the window gone by: the marker on the bar
+    public let nowText: String     // "Now: 4 hr 21 min of 5 hr", "Now: day 2 of 7"
+    public let runsOutAt: Date?    // at this rate the limit is hit before it resets
+}
+
+public func usagePace(_ l: UsageLimit, now: Date) -> UsagePace? {
+    guard let window = usageWindow(forKey: l.key), let reset = l.resetsAt else { return nil }
+    let left = reset.timeIntervalSince(now)
+    guard left > 0, left <= window + 300 else { return nil }   // a reset past or further than a window: no marker
+    let done = max(0, window - left)
+    let elapsed = min(1, done / window)
+    let text: String
+    if window >= 86400 {
+        let days = Int(window / 86400)
+        text = "Now: day \(min(days, Int(done / 86400) + 1)) of \(days)"
+    } else {
+        let mins = Int(done / 60), h = mins / 60, m = mins % 60
+        let span = Int(window / 3600)
+        text = "Now: " + (h > 0 ? "\(h) hr \(m) min" : "\(m) min") + " of \(span) hr"
+    }
+    // Straight-line projection, once there's enough of the window to judge
+    // (5% of it) and some use to go on.
+    var runsOut: Date?
+    if l.percent > 0, l.percent < 100, elapsed >= 0.05 {
+        let perSecond = l.percent / done
+        let at = now.addingTimeInterval((100 - l.percent) / perSecond)
+        if at < reset { runsOut = at }
+    }
+    return UsagePace(elapsed: elapsed, nowText: text, runsOutAt: runsOut)
+}

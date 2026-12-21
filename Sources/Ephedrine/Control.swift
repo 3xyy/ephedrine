@@ -1,0 +1,75 @@
+import Cocoa
+import EphedrineCore
+
+// ephedrine:// links from other apps (Raycast, Shortcuts, `open`), and the
+// status file they can read back. Parsing and the file's shape live in
+// EphedrineCore (Control.swift); this maps them onto the menu's own actions.
+
+let statusPath = "\(home)/.claude/ephedrine/status.json"
+
+extension AppController {
+    func application(_ application: NSApplication, open urls: [URL]) {
+        for url in urls { handleControlURL(url) }
+    }
+
+    func handleControlURL(_ url: URL) {
+        let shown = String(url.absoluteString.prefix(120))
+        switch parseControlURL(url) {
+        case .failure(let why):
+            logLine("link refused (\(why.rawValue)): \(shown)")
+        case .success(let cmd):
+            logLine("link: \(cmd.summary)")
+            run(cmd)
+        }
+    }
+
+    private func run(_ cmd: ControlCommand) {
+        switch cmd {
+        case .stayAwakeIndefinitely: stayAwakeIndefinitely()
+        case .stayAwake(let m): stayAwake(minutes: m)
+        case .addStayAwake(let m): addStayAwake(seconds: TimeInterval(m * 60))
+        case .stayAwakeOff: stopStayAwake()
+        case .away(let s):
+            // On and off do nothing when already so, so a script can repeat them.
+            switch s {
+            case .on: if !awayMode { toggleAway() }
+            case .off: if awayMode { exitAway("link") }
+            case .toggle: toggleAway()
+            }
+        case .keepAwake(let s):
+            switch s {
+            case .on: settings.enabled = true
+            case .off: settings.enabled = false
+            case .toggle: settings.enabled.toggle()
+            }
+        case .openSettings: openSettings()
+        }
+        evaluate()
+        writeStatus(force: true)
+    }
+
+    /// Writes status.json when what it says has changed (statusWriteDue):
+    /// owner-only, all at once (a temp file renamed over it), so a reader
+    /// never sees half of one.
+    func writeStatus(force: Bool = false) {
+        let live = liveSessions()
+        var agents: [String] = []
+        for s in live.keys { let n = agentForSession(s).displayName; if !agents.contains(n) { agents.append(n) } }
+        let stay: ControlStatus.StayAwake? = manualKeepAwake ? .init(until: nil, indefinite: true)
+            : keepAwakeUntil.map { .init(until: $0, indefinite: false) }
+        let next = ControlStatus(version: Bundle.main.object(forInfoDictionaryKey: "CFBundleShortVersionString") as? String ?? "",
+                                 pid: getpid(), enabled: settings.enabled, keepingAwake: awake.systemOn,
+                                 headline: statusText(), detail: nextText(), stayAwake: stay, away: awayMode,
+                                 workingSessions: live.count, workingAgents: agents.sorted(), updatedAt: Date())
+        guard force || statusWriteDue(last: lastStatus, lastWrite: lastStatusWrite, next: next, now: Date()) else { return }
+        let tmp = statusPath + ".tmp"
+        guard fm.createFile(atPath: tmp, contents: next.encoded(), attributes: [.posixPermissions: 0o600]),
+              rename(tmp, statusPath) == 0 else {
+            try? fm.removeItem(atPath: tmp)
+            return
+        }
+        lastStatus = next; lastStatusWrite = Date()
+    }
+
+    func removeStatus() { try? fm.removeItem(atPath: statusPath) }
+}

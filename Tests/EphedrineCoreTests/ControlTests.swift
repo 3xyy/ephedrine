@@ -31,6 +31,7 @@ private func parse(_ s: String) -> Result<ControlCommand, ControlURLError> { par
     #expect(parse("ephedrine://stay-awake?minutes=43201") == .failure(.badMinutes))
     #expect(parse("ephedrine://stay-awake?minutes=1.5") == .failure(.badMinutes))
     #expect(parse("ephedrine://stay-awake?minutes=") == .failure(.badMinutes))
+    #expect(parse("ephedrine://stay-awake?minutes=+5") == .failure(.badMinutes))
     #expect(parse("ephedrine://stay-awake?minutes=%D9%A3") == .failure(.badMinutes))   // a non-ASCII digit
     #expect(parse("ephedrine://stay-awake?minutes=99999999999999999999") == .failure(.badMinutes))
     #expect(parse("ephedrine://stay-awake/add") == .failure(.badMinutes))
