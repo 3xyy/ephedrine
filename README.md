@@ -23,7 +23,11 @@
 </p>
 
 <p align="center">
-  <img src="docs/menu.png" width="300" alt="The Ephedrine menu: a status card, Claude usage bars, and the main actions">
+  <img src="docs/demo.webp" width="880" alt="Claude Code works while the Ephedrine menu says the Mac is awake, a notification says Claude needs an answer, and once it's done the Mac goes to sleep">
+</p>
+
+<p align="center">
+  <img src="docs/menu.png" width="300" alt="The Ephedrine menu: a status card, usage bars for Claude and Codex, and the main actions">
   &nbsp;&nbsp;
   <img src="docs/settings.png" width="560" alt="The Lid closed pane in Settings">
 </p>
