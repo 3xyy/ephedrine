@@ -81,7 +81,8 @@ extension AppController {
         let next = ControlStatus(version: Bundle.main.object(forInfoDictionaryKey: "CFBundleShortVersionString") as? String ?? "",
                                  pid: getpid(), enabled: settings.enabled, keepingAwake: awake.systemOn,
                                  headline: statusText(), detail: nextText(), stayAwake: stay, away: awayMode,
-                                 workingSessions: live.count, workingAgents: agents.sorted(), updatedAt: Date())
+                                 workingSessions: live.count, workingAgents: agents.sorted(),
+                                 usage: usageLimits.map(ControlStatus.Usage.init), updatedAt: Date())
         guard force || statusWriteDue(last: lastStatus, lastWrite: lastStatusWrite, next: next, now: Date()) else { return }
         let tmp = statusPath + ".tmp"
         guard fm.createFile(atPath: tmp, contents: next.encoded(), attributes: [.posixPermissions: 0o600]),

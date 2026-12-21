@@ -103,6 +103,29 @@ public struct ControlStatus: Codable, Equatable, Sendable {
         public var until: Date?        // a timer
         public var indefinite: Bool    // until turned off
         public init(until: Date?, indefinite: Bool) { self.until = until; self.indefinite = indefinite }
+        private enum CodingKeys: String, CodingKey { case until, indefinite }
+        public func encode(to encoder: Encoder) throws {
+            var c = encoder.container(keyedBy: CodingKeys.self)
+            try c.encode(until, forKey: .until); try c.encode(indefinite, forKey: .indefinite)
+        }
+    }
+    /// One Claude usage limit, as in the menu. A reader works out the "Now"
+    /// mark itself from resetsAt and windowSeconds: written here it would
+    /// change every second.
+    public struct Usage: Codable, Equatable, Sendable {
+        public var label: String
+        public var percent: Double
+        public var resetsAt: Date?
+        public var windowSeconds: Double?   // 5 hours, 7 days; null for a kind we don't know
+        public init(_ l: UsageLimit) {
+            label = l.label; percent = l.percent; resetsAt = l.resetsAt; windowSeconds = usageWindow(forKey: l.key)
+        }
+        private enum CodingKeys: String, CodingKey { case label, percent, resetsAt, windowSeconds }
+        public func encode(to encoder: Encoder) throws {
+            var c = encoder.container(keyedBy: CodingKeys.self)
+            try c.encode(label, forKey: .label); try c.encode(percent, forKey: .percent)
+            try c.encode(resetsAt, forKey: .resetsAt); try c.encode(windowSeconds, forKey: .windowSeconds)
+        }
     }
     public var format = 1
     public var version: String        // Ephedrine's version
@@ -115,17 +138,19 @@ public struct ControlStatus: Codable, Equatable, Sendable {
     public var away: Bool
     public var workingSessions: Int
     public var workingAgents: [String]
+    public var usage: [Usage]         // empty until the menu's usage has been fetched
     public var updatedAt: Date
 
     public init(version: String, pid: Int32, enabled: Bool, keepingAwake: Bool, headline: String, detail: String?,
-                stayAwake: StayAwake?, away: Bool, workingSessions: Int, workingAgents: [String], updatedAt: Date) {
+                stayAwake: StayAwake?, away: Bool, workingSessions: Int, workingAgents: [String], usage: [Usage], updatedAt: Date) {
         self.version = version; self.pid = pid; self.enabled = enabled; self.keepingAwake = keepingAwake
         self.headline = headline; self.detail = detail; self.stayAwake = stayAwake; self.away = away
-        self.workingSessions = workingSessions; self.workingAgents = workingAgents; self.updatedAt = updatedAt
+        self.workingSessions = workingSessions; self.workingAgents = workingAgents; self.usage = usage; self.updatedAt = updatedAt
     }
 
     private enum CodingKeys: String, CodingKey {
-        case format, version, pid, enabled, keepingAwake, headline, detail, stayAwake, away, workingSessions, workingAgents, updatedAt
+        case format, version, pid, enabled, keepingAwake, headline, detail, stayAwake, away, workingSessions, workingAgents,
+             usage, updatedAt
     }
 
     /// Every key, always: an empty `detail` or `stayAwake` is written as null
@@ -137,7 +162,7 @@ public struct ControlStatus: Codable, Equatable, Sendable {
         try c.encode(headline, forKey: .headline); try c.encode(detail, forKey: .detail)
         try c.encode(stayAwake, forKey: .stayAwake); try c.encode(away, forKey: .away)
         try c.encode(workingSessions, forKey: .workingSessions); try c.encode(workingAgents, forKey: .workingAgents)
-        try c.encode(updatedAt, forKey: .updatedAt)
+        try c.encode(usage, forKey: .usage); try c.encode(updatedAt, forKey: .updatedAt)
     }
 
     public func encoded() -> Data {

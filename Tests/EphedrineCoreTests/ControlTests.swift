@@ -48,7 +48,9 @@ private func parse(_ s: String) -> Result<ControlCommand, ControlURLError> { par
 private func status(headline: String = "Awake for 41:02 more", away: Bool = false, at t: Double = 0) -> ControlStatus {
     ControlStatus(version: "1.3.5", pid: 42, enabled: true, keepingAwake: true, headline: headline, detail: nil,
                   stayAwake: .init(until: Date(timeIntervalSince1970: 3600), indefinite: false), away: away,
-                  workingSessions: 1, workingAgents: ["Codex"], updatedAt: Date(timeIntervalSince1970: t))
+                  workingSessions: 1, workingAgents: ["Codex"],
+                  usage: [.init(UsageLimit(key: "session", label: "Session (5h)", percent: 42, resetsAt: Date(timeIntervalSince1970: 7200)))],
+                  updatedAt: Date(timeIntervalSince1970: t))
 }
 
 @Test func statusFileRoundTrips() {
@@ -81,4 +83,23 @@ private func status(headline: String = "Awake for 41:02 more", away: Bool = fals
     #expect(!linkNeedsNotice(enabledBefore: true, enabledNow: false, sender: raycastBundleID))   // Raycast shows its own
     #expect(!linkNeedsNotice(enabledBefore: false, enabledNow: false, sender: "com.apple.Safari"))
     #expect(!linkNeedsNotice(enabledBefore: true, enabledNow: true, sender: "com.apple.Safari"))
+}
+
+// Raycast draws the same usage bars from these; a null is always written, so
+// every reader sees the same keys.
+@Test func statusFileCarriesTheUsageLimits() throws {
+    var s = status()
+    s.usage = [.init(UsageLimit(key: "weekly_scoped:Fable", label: "Fable only", percent: 12.5, resetsAt: nil)),
+               .init(UsageLimit(key: "mystery", label: "New kind", percent: 1, resetsAt: nil))]
+    s.stayAwake = .init(until: nil, indefinite: true)
+    let root = try #require(try JSONSerialization.jsonObject(with: s.encoded()) as? [String: Any])
+    let usage = try #require(root["usage"] as? [[String: Any]])
+    #expect(usage[0]["label"] as? String == "Fable only" && usage[0]["percent"] as? Double == 12.5)
+    #expect(usage[0]["windowSeconds"] as? Double == TimeInterval(7 * 86400) && usage[0]["resetsAt"] is NSNull)
+    #expect(usage[1]["windowSeconds"] is NSNull)
+    #expect((root["stayAwake"] as? [String: Any])?["until"] is NSNull)
+    #expect(ControlStatus.decode(s.encoded()) == s)
+    // A fetch that brings new numbers is a change worth writing at once.
+    var later = status(); later.usage[0].percent = 43
+    #expect(statusWriteDue(last: status(), lastWrite: Date(timeIntervalSince1970: 1000), next: later, now: Date(timeIntervalSince1970: 1003)))
 }
