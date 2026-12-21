@@ -73,3 +73,12 @@ private func status(headline: String = "Awake for 41:02 more", away: Bool = fals
     #expect(statusWriteDue(last: status(), lastWrite: t0, next: status(headline: "Awake for 40:30 more"), now: t0 + 30))
     #expect(statusWriteDue(last: status(), lastWrite: t0, next: status(away: true), now: t0 + 3))    // a real change: now
 }
+
+// A link that turns the main switch off says so; nothing else does.
+@Test func onlyALinkThatTurnsKeepAwakeOffIsAnnounced() {
+    #expect(linkNeedsNotice(enabledBefore: true, enabledNow: false, sender: "com.apple.Safari"))
+    #expect(linkNeedsNotice(enabledBefore: true, enabledNow: false, sender: "unknown app"))
+    #expect(!linkNeedsNotice(enabledBefore: true, enabledNow: false, sender: raycastBundleID))   // Raycast shows its own
+    #expect(!linkNeedsNotice(enabledBefore: false, enabledNow: false, sender: "com.apple.Safari"))
+    #expect(!linkNeedsNotice(enabledBefore: true, enabledNow: true, sender: "com.apple.Safari"))
+}

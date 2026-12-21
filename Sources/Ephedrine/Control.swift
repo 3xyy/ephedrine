@@ -1,5 +1,6 @@
 import Cocoa
 import EphedrineCore
+import UserNotifications
 
 // ephedrine:// links from other apps (Raycast, Shortcuts, `open`), and the
 // status file they can read back. Parsing and the file's shape live in
@@ -29,8 +30,18 @@ extension AppController {
             logLine("link from \(from) refused (\(why.rawValue)): \(shown)")
         case .success(let cmd):
             logLine("link from \(from): \(cmd.summary)")
+            let before = settings.enabled
             run(cmd)
+            if linkNeedsNotice(enabledBefore: before, enabledNow: settings.enabled, sender: from) { linkTurnedOffNotify() }
         }
+    }
+
+    private func linkTurnedOffNotify() {
+        let c = UNMutableNotificationContent()
+        c.title = "Keep awake was turned off by a link"
+        c.body = "The Mac can now sleep while agents are working. If that wasn't you, turn it back on."
+        c.categoryIdentifier = "KA_LINK_OFF"
+        UNUserNotificationCenter.current().add(UNNotificationRequest(identifier: "ka_link_off", content: c, trigger: nil))
     }
 
     private func run(_ cmd: ControlCommand) {

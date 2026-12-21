@@ -79,6 +79,16 @@ public func parseControlURL(_ url: URL) -> Result<ControlCommand, ControlURLErro
     }
 }
 
+/// Raycast says what it did itself (its HUD), so it needs no second notice.
+public let raycastBundleID = "com.raycast.macos"
+
+/// Whether to tell the owner that a link turned the main switch off. Unlike
+/// the rest, that one shows nowhere until the Mac sleeps under a working
+/// agent, and a web page can ask for it (after the browser's prompt).
+public func linkNeedsNotice(enabledBefore: Bool, enabledNow: Bool, sender: String) -> Bool {
+    enabledBefore && !enabledNow && sender != raycastBundleID
+}
+
 public enum ControlURLError: String, Error, Equatable, Sendable {
     case notOurs = "not an ephedrine:// link"
     case unexpectedPart = "has a user, port or fragment"

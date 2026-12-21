@@ -196,7 +196,7 @@ Ephedrine answers `ephedrine://` links, so Raycast, Shortcuts, a script or `open
 | `ephedrine://keep-awake/on`, `/off`, `/toggle` | The main "keep awake while Claude works" switch |
 | `ephedrine://settings` | Open Settings |
 
-For example `open "ephedrine://stay-awake?minutes=60"`. Anything else is refused and logged. A browser asks before it opens one of these, and none of them can change a setting other than the main switch or run anything.
+For example `open "ephedrine://stay-awake?minutes=60"`. Anything else is refused and logged. A browser asks before it opens one of these, and none of them can change a setting other than the main switch or run anything. When a link turns the main switch off you get a notification with a button to turn it back on.
 
 While it runs, Ephedrine keeps `~/.claude/ephedrine/status.json` (readable only by you) up to date: the menu's headline, whether it's keeping the Mac awake, the Stay awake timer, away mode, and which agents are working. It's removed on quit; check `pid` too, in case Ephedrine didn't get to quit cleanly.
 

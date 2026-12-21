@@ -282,7 +282,10 @@ final class AppController: NSObject, NSApplicationDelegate, NSMenuDelegate, UNUs
         }
         let stay = UNNotificationAction(identifier: "STAY_AWAKE", title: "Stay awake", options: [.foreground])
         center.setNotificationCategories([
-            UNNotificationCategory(identifier: "KA_SLEEP", actions: [stay], intentIdentifiers: [], options: [])
+            UNNotificationCategory(identifier: "KA_SLEEP", actions: [stay], intentIdentifiers: [], options: []),
+            UNNotificationCategory(identifier: "KA_LINK_OFF", actions: [
+                UNNotificationAction(identifier: "TURN_BACK_ON", title: "Turn back on", options: [])
+            ], intentIdentifiers: [], options: [])
         ])
 
         NSWorkspace.shared.notificationCenter.addObserver(
@@ -902,6 +905,11 @@ final class AppController: NSObject, NSApplicationDelegate, NSMenuDelegate, UNUs
                                 withCompletionHandler done: @escaping () -> Void) {
         if resp.notification.request.identifier == "ka_cmuxpassword" {
             openCmuxSettings()
+        }
+        if resp.actionIdentifier == "TURN_BACK_ON" {
+            settings.enabled = true
+            logLine("turned keep awake back on from the link notification")
+            evaluate()
         }
         if resp.actionIdentifier == "STAY_AWAKE" {
             cancelPendingSleep()
