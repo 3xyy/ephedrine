@@ -76,7 +76,7 @@ extension AppSettings {
             ("Low Power Mode", "below \(lowPowerFloor)%, lid shut \(on(lowPowerOnLidShut))"),
             ("lid while Claude works", on(lidWhileClaude)),
             ("lid check-ins", on(lidRemoteCheckIn)),
-            ("lid shut", "lock \(on(lidLockOnClose)), pause apps \(on(lidPauseApps)), mute \(on(lidMute)), keyboard off \(on(lidKeyboardOff)), Docker \(on(lidDockerRule))"),
+            ("lid shut", "lock \(on(lidLockOnClose)), pause apps \(on(lidPauseApps)), mute \(on(lidMute)), dark keyboard \(on(lidKeyboardOff)), Docker \(on(lidDockerRule))"),
             ("lid limits", "\(lidHeatLimit.rawValue), \(lidClosedCapHours == 0 ? "no cap" : "\(lidClosedCapHours)h")"),
             ("retry after errors", autoContinueMode.rawValue),
             ("continue after a usage limit", on(autoResumeLimit)),

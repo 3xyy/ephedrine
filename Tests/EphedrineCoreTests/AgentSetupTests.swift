@@ -151,7 +151,13 @@ screen_reader_detection_done = true
     try FileManager.default.createDirectory(atPath: home + "/.codex", withIntermediateDirectories: true)
     try cmuxStyleConfig.write(toFile: home + "/.codex/config.toml", atomically: true, encoding: .utf8)
     ephedrine(["agents"], home: home)
+    for d in ["sessions", "places"] {   // the places name folders, so they go too
+        try FileManager.default.createDirectory(atPath: home + "/.claude/ephedrine/" + d, withIntermediateDirectories: true)
+        try "x".write(toFile: home + "/.claude/ephedrine/\(d)/s1", atomically: true, encoding: .utf8)
+    }
     ephedrine(["uninstall"], home: home)
+    #expect(!FileManager.default.fileExists(atPath: home + "/.claude/ephedrine/sessions"))
+    #expect(!FileManager.default.fileExists(atPath: home + "/.claude/ephedrine/places"))
     let toml = try String(contentsOfFile: home + "/.codex/config.toml", encoding: .utf8)
     #expect(toml == cmuxStyleConfig.trimmingCharacters(in: .newlines) + "\n")
     #expect(!codexHooksInstalled(configTOML: toml, configPath: home + "/.codex/config.toml"))

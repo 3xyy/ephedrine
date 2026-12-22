@@ -201,7 +201,7 @@ cmd_uninstall() {
     if [ -f "$OPENCODE_PLUGIN" ]; then rm -f "$OPENCODE_PLUGIN"; echo "✓ Removed the OpenCode plugin"; fi
     # A hook that's still in someone's config must find its script, or every tool call complains.
     [ -n "$still_hooked" ] || rm -f "${DATA:?}/hook.sh"
-    rm -rf "${DATA:?}/sessions"
+    rm -rf "${DATA:?}/sessions" "${DATA:?}/places"
     # The app normally does this on quit; make sure sleep isn't left disabled.
     if [ -f "$DATA/lid-sleep-disabled" ]; then
         sudo -n /usr/bin/pmset -a disablesleep 0 2>/dev/null && rm -f "$DATA/lid-sleep-disabled"

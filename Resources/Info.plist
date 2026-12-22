@@ -38,6 +38,6 @@
 	<key>NSLocationWhenInUseUsageDescription</key>
 	<string>Ephedrine reads Wi-Fi network names to find your iPhone hotspot when Wi-Fi drops. It never reads your location.</string>
 	<key>NSAppleEventsUsageDescription</key>
-	<string>Ephedrine reads your Terminal tabs to see whether Claude Code is working, and types “continue” when it stops on an error.</string>
+	<string>Ephedrine reads your Terminal tabs to see whether Claude Code is working, types “continue” when it stops on an error, and shows a session’s tab when you pick it in the menu.</string>
 </dict>
 </plist>
