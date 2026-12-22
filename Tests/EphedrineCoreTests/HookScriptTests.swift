@@ -198,6 +198,26 @@ private func expiryWord(_ home: String, _ marker: String) -> Double {
     #expect(markers(home) == ["s1"])
 }
 
+// 2026-12-21, Claude Code 2.1.354: a subagent ends with a SubagentHandback call,
+// and the hooks run in this order. The last one left it "working" for 30 minutes.
+@Test func anAgentThatHandedItsReportOverIsDone() {
+    let home = scratchHome()
+    func agent(_ lease: String, _ event: String, _ more: String = "", plutil: String? = nil) {
+        hook(home, ["busy", lease], #"{"session_id":"s1","agent_id":"a1","hook_event_name":"\#(event)"\#(more)}"#, plutil: plutil)
+    }
+    let handback = #","tool_name":"SubagentHandback","tool_input":{"report":"ok"},"tool_use_id":"t2""#
+    for plutil in [nil, "/usr/bin/false"] {   // false: a report plutil can't read
+        agent("1800", "SubagentStart")
+        agent("7200", "PreToolUse", handback, plutil: plutil)
+        #expect(markers(home) == ["s1~agent-a1"])   // still at it until it stops
+        agent("300", "SubagentStop")
+        agent("300", "PostToolUse", handback, plutil: plutil)
+        #expect(markers(home) == ["s1"])
+        #expect(expiry(home, "s1") - Date().timeIntervalSince1970 <= 300)
+        hook(home, ["idle"], #"{"session_id":"s1","hook_event_name":"SessionEnd"}"#)
+    }
+}
+
 @Test func aCallReportedAfterEscDoesntReviveTheTurn() {
     let home = scratchHome()
     hook(home, ["busy", "7200"], #"{"session_id":"s1","hook_event_name":"PreToolUse","tool_name":"Bash","tool_use_id":"t1"}"#)

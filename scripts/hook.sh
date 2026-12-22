@@ -64,6 +64,7 @@ sid=$(field session_id | clean)
 event=$(field hook_event_name)
 tid=$(field tool_use_id | clean)
 aid=$(field agent_id | clean)
+tool=""
 if [ -z "$sid" ]; then
     # plutil refuses the whole thing over one odd value (a \u0000 or half an
     # emoji in a tool's output). These fields come before the tool's input,
@@ -74,6 +75,9 @@ if [ -z "$sid" ]; then
     event=$(pick "$head" hook_event_name)
     aid=$(pick "$head" agent_id | clean)
     tid=$(pick "$input" tool_use_id | clean)
+    tool=$(pick "$head" tool_name)
+elif [ "$event" = "PreToolUse" ] || [ -n "$aid" ]; then
+    tool=$(field tool_name)
 fi
 [ -z "$sid" ] && sid="default"
 [ -n "$agent" ] && sid="$agent-$sid"
@@ -85,6 +89,10 @@ mark="${dir:?}/${sid:?}"
 
 case "$action" in
     busy)
+        # A subagent hands its report over with a tool call, and that call's
+        # PostToolUse comes just after its SubagentStop (2026-12-21: 60 ms), so
+        # it put the marker back and a finished agent held the Mac for 30 minutes.
+        [ "$tool" = "SubagentHandback" ] && exit 0
         expiry=$(( now + lease ))
         case "$event" in
             PostToolUse|PostToolUseFailure)
@@ -103,7 +111,7 @@ case "$action" in
         if [ "$event" = "PreToolUse" ] && [ -n "$tid" ]; then
             kind=""
             [ -n "$aid" ] && kind="sub-$aid."
-            case "$(field tool_name)" in AskUserQuestion|ExitPlanMode) kind="ask-" ;; esac
+            case "$tool" in AskUserQuestion|ExitPlanMode) kind="ask-" ;; esac
             echo "$expiry" > "$mark~$kind$tid"
         elif [ "$event" = "SubagentStart" ] && [ -n "$aid" ]; then
             :   # written above
