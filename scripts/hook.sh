@@ -114,9 +114,13 @@ note_place() {
         umask 077
         mkdir -p "${place%/*}"
         {
-            say cwd "$folder"; say pid "$pid"; say tty "$tty"; say app "${__CFBundleIdentifier:-}"
-            say tmux "${TMUX_PANE:-}"; [ -n "${TMUX_PANE:-}" ] && say tmux_socket "${TMUX%%,*}"
-            say cmux "${CMUX_SURFACE_ID:-}"; say cmux_workspace "${CMUX_WORKSPACE_ID:-}"
+            say cwd "$folder"; say pid "$pid"
+            # A background session has no window, and its environment is an old one's.
+            if [ "${CLAUDE_CODE_SESSION_KIND:-}" = bg ]; then say background 1; else
+                say tty "$tty"; say app "${__CFBundleIdentifier:-}"
+                say tmux "${TMUX_PANE:-}"; [ -n "${TMUX_PANE:-}" ] && say tmux_socket "${TMUX%%,*}"
+                say cmux "${CMUX_SURFACE_ID:-}"
+            fi
         } > "${place%/*}/.$sid.$$"
         mv -f "${place%/*}/.$sid.$$" "$place"
     ) 2>/dev/null

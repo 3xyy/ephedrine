@@ -80,7 +80,7 @@ function notePlace(sid, folder) {
   if (!sid || parents.has(sid)) return;
   const e = process.env;
   const facts = { cwd: folder || dirs.get(sid) || process.cwd(), pid: process.pid, app: e.__CFBundleIdentifier, tmux: e.TMUX_PANE,
-                  tmux_socket: e.TMUX_PANE && (e.TMUX || "").split(",")[0], cmux: e.CMUX_SURFACE_ID, cmux_workspace: e.CMUX_WORKSPACE_ID };
+                  tmux_socket: e.TMUX_PANE && (e.TMUX || "").split(",")[0], cmux: e.CMUX_SURFACE_ID };
   const text = Object.entries(facts).filter(([, v]) => v && !/[\x00-\x1f]/.test(v)).map(([k, v]) => `${k}=${v}\n`).join("");
   try {
     fs.mkdirSync(PLACES, { recursive: true, mode: 0o700 });

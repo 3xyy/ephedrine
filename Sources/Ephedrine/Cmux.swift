@@ -202,7 +202,7 @@ extension AppController {
             if case .unreadable(let s) = saved {
                 noteCmux("cmux: couldn't read the saved password (OSStatus \(s)), so not reading it")
             } else {
-                noteCmux("cmux: running, but no password saved in Settings › Claude Code, so not reading it")
+                noteCmux("cmux: running, but no password saved in Settings › Agents, so not reading it")
             }
             return ([], nothing)
         }
@@ -376,7 +376,7 @@ extension AppController {
                                    watched: terminalScanOn)
     }
 
-    /// The cmux line in Settings › Claude Code.
+    /// The cmux line in Settings › Agents.
     var cmuxStatus: String {
         cmuxStatusText(installed: cmuxSeen.installed, running: runningCmuxCLI() != nil,
                        password: cmuxSeen.password, access: cmuxSeen.access, panes: cmuxSeen.panes)

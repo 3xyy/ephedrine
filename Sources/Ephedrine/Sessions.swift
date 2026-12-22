@@ -57,7 +57,52 @@ private func showTmuxPane(_ pane: String, socket: String?) -> (tty: String, pid:
     return nil
 }
 
+/// Why a session's window didn't come up, and a command that would open it.
+struct CantShow { let why: String; var command: String? = nil }
+
+/// What Claude Code says about its running processes.
+private func claudeProcesses(_ all: [ProcEntry]) -> [ClaudeProcess] {
+    let dir = "\(home)/.claude/sessions"
+    return ((try? fm.contentsOfDirectory(atPath: dir)) ?? []).filter { $0.hasSuffix(".json") }
+        .compactMap { fm.contents(atPath: "\(dir)/\($0)").flatMap(parseClaudeProcess) }
+        .filter { c in   // a file can outlive its process, and the number go to another
+            all.contains { $0.pid == c.pid && Double($0.start) / 1_000_000 <= (c.started ?? .distantFuture).timeIntervalSince1970 + 2 }
+        }
+}
+
 /// Brings the session's window to the front. nil when it did, else why not.
+private func show(_ sid: String, _ noted: SessionPlace) -> CantShow? {
+    let all = processSnapshot()
+    let attached = all.filter { $0.name == "claude" }.compactMap { e in browserArgv(pid: e.pid).map { (pid: e.pid, argv: $0) } }
+    switch sessionWindow(sid, noted, agentForSession(sid) == .claude ? claudeProcesses(all) : [], attached: attached) {
+    case .own:
+        return show(noted).map { CantShow(why: $0) }
+    case .shownBy(let pid):
+        return show(SessionPlace(env: procArgs2(pid).flatMap(parseProcEnv) ?? [:], pid: pid, tty: processTTY(pid))).map { CantShow(why: $0) }
+    case .hidden(let job):
+        let why = "It's running in the background and no window shows it."
+        guard let job else { return CantShow(why: why) }
+        return CantShow(why: why + " Paste into a terminal to open it: claude attach \(job)", command: "claude attach \(job)")
+    }
+}
+
+/// Picks the pane in cmux. nil when it did, else why not.
+private func showCmuxPane(_ surface: String, _ cli: String) -> String? {
+    guard let password = CmuxKeychain.read().password else {
+        return "cmux is in front, but Ephedrine needs its password to pick the pane (Settings, Agents)."
+    }
+    let list = runCmux(cli, cmuxListArgs, password: password)
+    guard list.status == 0, !list.timedOut else { return "cmux didn't say where the pane is: \(cmuxWhy(list))" }
+    guard let at = cmuxWhere(list.out, surface: surface) else { return "Its pane in cmux is closed." }
+    for args in [["focus-window", "--window", at.window], ["select-workspace", "--workspace", at.workspace, "--window", at.window],
+                 ["focus-panel", "--panel", surface, "--workspace", at.workspace, "--window", at.window]] {
+        let r = runCmux(cli, args, password: password)
+        if r.status != 0 || r.timedOut { return "cmux couldn't show the pane (\(args[0])): \(cmuxWhy(r))" }
+    }
+    return nil
+}
+
+/// The same for a place whose process is the one in the window.
 private func show(_ p: SessionPlace) -> String? {
     var tty = p.tty ?? p.pid.flatMap(processTTY), pid = p.pid
     if let pane = p.tmuxPane {
@@ -65,14 +110,9 @@ private func show(_ p: SessionPlace) -> String? {
         tty = client.tty; pid = client.pid
     }
     if let surface = p.cmuxSurface, let cli = runningCmuxCLI(), let cmux = runningApp(cmuxBundleID) {
-        if let password = CmuxKeychain.read().password {
-            let ws = p.cmuxWorkspace.map { ["--workspace", $0] } ?? []
-            if !ws.isEmpty { _ = runCmux(cli, ["select-workspace"] + ws, password: password) }
-            let r = runCmux(cli, ["focus-panel", "--panel", surface] + ws, password: password)
-            if r.status != 0 || r.timedOut { logLine("go to session: cmux didn't show the pane: \(cmuxWhy(r))") }
-        }
+        let why = showCmuxPane(surface, cli)
         bringToFront(cmux)
-        return nil
+        return why
     }
     guard let app = pid.flatMap(windowedApp) ?? runningApp(p.app) else { return "Its window can't be found." }
     if let tty, let id = app.bundleIdentifier, let script = showTabScript(app: id, tty: tty) {
@@ -168,10 +208,18 @@ extension AppController {
     func goToSession(_ sid: String) {
         guard let place = readPlaces()[sid]?.place else { cantGo("Ephedrine learns where it runs at its next prompt."); return }
         lastVisited = sid
-        logLine("go to session: \(agentForSession(sid).displayName)")
+        let name = "\(agentForSession(sid).displayName) \(sid.suffix(36).prefix(8))"
         goQueue.async { [weak self] in
-            let why = show(place)
-            if let why { DispatchQueue.main.async { self?.cantGo(why) } }
+            let problem = show(sid, place)
+            logLine("go to session: \(name), " + (problem == nil ? "showed it" : "couldn't"))
+            guard let problem else { return }
+            DispatchQueue.main.async {
+                if let c = problem.command {
+                    NSPasteboard.general.clearContents()
+                    NSPasteboard.general.setString(c, forType: .string)
+                }
+                self?.cantGo(problem.why + (problem.command == nil ? "" : " (copied)"))
+            }
         }
     }
 

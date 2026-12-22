@@ -13,7 +13,21 @@ public let chromiumBrowsers = [
 /// the exec path, NUL padding, then argc NUL-terminated arguments (the
 /// environment follows and is ignored). nil when the bytes are cut short or
 /// make no sense.
-public func parseProcArgs2(_ data: [UInt8]) -> [String]? {
+public func parseProcArgs2(_ data: [UInt8]) -> [String]? { procArgsAndRest(data)?.argv }
+
+/// The environment, which follows the arguments (only for your own processes).
+public func parseProcEnv(_ data: [UInt8]) -> [String: String]? {
+    guard var i = procArgsAndRest(data)?.end else { return nil }
+    var env: [String: String] = [:]
+    while i < data.count, data[i] != 0, let end = data[i...].firstIndex(of: 0) {   // an empty one ends it
+        let s = String(decoding: data[i..<end], as: UTF8.self)
+        if let eq = s.firstIndex(of: "=") { env[String(s[..<eq])] = String(s[s.index(after: eq)...]) }
+        i = end + 1
+    }
+    return env
+}
+
+private func procArgsAndRest(_ data: [UInt8]) -> (argv: [String], end: Int)? {
     guard data.count >= 4 else { return nil }
     let argc = Int(Int32(bitPattern: UInt32(data[0]) | UInt32(data[1]) << 8 | UInt32(data[2]) << 16 | UInt32(data[3]) << 24))
     guard argc > 0, argc <= 4096 else { return nil }
@@ -29,7 +43,7 @@ public func parseProcArgs2(_ data: [UInt8]) -> [String]? {
         argv.append(String(decoding: data[i..<end], as: UTF8.self))
         i = end + 1
     }
-    return argv
+    return (argv, i)
 }
 
 private func hasFlag(_ argv: [String], _ flag: String) -> Bool {

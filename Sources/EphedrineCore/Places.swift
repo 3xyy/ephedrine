@@ -12,8 +12,17 @@ public struct SessionPlace: Equatable, Sendable {
     public var app: String?             // bundle id of the app it was started in
     public var tmuxPane: String?        // "%3"
     public var tmuxSocket: String?
-    public var cmuxSurface: String?, cmuxWorkspace: String?
+    public var cmuxSurface: String?
+    public var background = false       // a Claude Code background session: in no window of its own
     public init() {}
+
+    /// From the environment of a process in the window, for one that left no note.
+    public init(env: [String: String], pid: Int32, tty: String?) {
+        let facts = [("tty", tty), ("app", env["__CFBundleIdentifier"]), ("tmux", env["TMUX_PANE"]),
+                     ("tmux_socket", env["TMUX"].map { String($0.prefix { $0 != "," }) }), ("cmux", env["CMUX_SURFACE_ID"])]
+        self = parsePlace(facts.compactMap { k, v in v.flatMap { $0.unicodeScalars.contains(where: breaksLine) ? nil : "\(k)=\($0)\n" } }.joined())
+        self.pid = pid
+    }
 
     /// The folder's own name.
     public var folder: String? {
@@ -48,11 +57,55 @@ public func parsePlace(_ text: String) -> SessionPlace {
         case "tmux": if matches(v, "%[0-9]{1,9}") { p.tmuxPane = v }
         case "tmux_socket": if v.hasPrefix("/"), v.count <= 256 { p.tmuxSocket = v }
         case "cmux": if UUID(uuidString: v) != nil { p.cmuxSurface = v }
-        case "cmux_workspace": if UUID(uuidString: v) != nil { p.cmuxWorkspace = v }
+        case "background": p.background = v == "1"
         default: break
         }
     }
     return p
+}
+
+/// What Claude Code notes about one of its processes in ~/.claude/sessions/<pid>.json.
+/// Not documented, so anything missing just means it isn't known.
+public struct ClaudeProcess: Equatable, Sendable {
+    public let pid: Int32, session: String
+    public let background: Bool
+    public let job: String?         // a background session's short id, what `claude attach` takes
+    public let showing: String?     // the background session on this process's screen instead of its own
+    public let started: Date?
+}
+
+public func parseClaudeProcess(_ data: Data) -> ClaudeProcess? {
+    guard let d = try? JSONSerialization.jsonObject(with: data) as? [String: Any],
+          let pid = (d["pid"] as? NSNumber)?.int32Value, pid > 1, let sid = d["sessionId"] as? String else { return nil }
+    func job(_ k: String) -> String? { (d[k] as? String).flatMap { validJob($0) ? $0 : nil } }
+    return ClaudeProcess(pid: pid, session: sid, background: d["kind"] as? String == "bg", job: job("jobId"), showing: job("parkedJobId"),
+                         started: (d["startedAt"] as? NSNumber).map { Date(timeIntervalSince1970: $0.doubleValue / 1000) })
+}
+
+private func validJob(_ s: String) -> Bool { matches(s, "[0-9a-f]{6,16}") }   // it goes into a command
+
+/// Where to look for a session's window.
+public enum SessionWindow: Equatable, Sendable {
+    case own                    // the process it runs in is the one in the window
+    case shownBy(Int32)         // a background session, on the screen of this process
+    case hidden(job: String?)   // a background session no window shows
+}
+
+/// A background session (Claude Code's agent view, or one sent there with ←)
+/// runs apart from any terminal, and its environment is from whichever window
+/// started Claude's daemon, long closed maybe. The window is that of the
+/// process showing it: the one it was sent off from, or a `claude attach`.
+public func sessionWindow(_ sid: String, _ place: SessionPlace, _ procs: [ClaudeProcess], attached: [(pid: Int32, argv: [String])]) -> SessionWindow {
+    let own = procs.first { $0.session == sid && $0.pid == place.pid } ?? procs.first { $0.session == sid }
+    guard place.background || own?.background == true else { return .own }
+    let short = String(sid.prefix(8))
+    guard let job = own?.job ?? (validJob(short) ? short : nil) else { return .hidden(job: nil) }
+    for a in attached {
+        guard let i = a.argv.firstIndex(of: "attach"), i > 0, i + 1 < a.argv.count else { continue }
+        if [job, sid].contains(a.argv[i + 1]) { return .shownBy(a.pid) }
+    }
+    if let p = procs.first(where: { $0.showing == job && $0.pid != own?.pid }) { return .shownBy(p.pid) }
+    return .hidden(job: job)
 }
 
 /// One open session, for the menu.

@@ -5,13 +5,15 @@ import EphedrineCore
 struct ThrottledBrowser: Equatable { let bundleID: String; let name: String }
 
 /// A process's exact argv from the kernel (KERN_PROCARGS2); nil means unknown (never a guess).
-func browserArgv(pid: pid_t) -> [String]? {
+func browserArgv(pid: pid_t) -> [String]? { procArgs2(pid).flatMap(parseProcArgs2) }
+
+func procArgs2(_ pid: pid_t) -> [UInt8]? {
     var mib: [Int32] = [CTL_KERN, KERN_PROCARGS2, pid]
     var size = 0
     guard sysctl(&mib, 3, nil, &size, nil, 0) == 0, size > 0 else { return nil }
     var buf = [UInt8](repeating: 0, count: size)
     guard sysctl(&mib, 3, &buf, &size, nil, 0) == 0 else { return nil }
-    return parseProcArgs2(Array(buf.prefix(size)))
+    return Array(buf.prefix(size))
 }
 
 private func runningInstances(_ bundleID: String) -> [NSRunningApplication] {

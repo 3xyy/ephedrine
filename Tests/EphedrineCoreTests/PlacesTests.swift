@@ -14,14 +14,12 @@ private func ago(_ s: TimeInterval) -> Date { now.addingTimeInterval(-s) }
     tmux=%12
     tmux_socket=/private/tmp/tmux-501/default
     cmux=4E8A1C35-2B3C-4D5E-8F6A-7B8C9D0E1F24
-    cmux_workspace=4E8A1C35-2B3C-4D5E-8F6A-7B8C9D0E1F27
     future=ignored
     """)
     #expect(p.cwd == "/Users/x/My Docs/a=b"); #expect(p.folder == "a=b"); #expect(p.pid == 4242)
     #expect(p.tty == "/dev/ttys009"); #expect(p.app == "com.cmuxterm.app")
     #expect(p.tmuxPane == "%12"); #expect(p.tmuxSocket == "/private/tmp/tmux-501/default")
     #expect(p.cmuxSurface == "4E8A1C35-2B3C-4D5E-8F6A-7B8C9D0E1F24")
-    #expect(p.cmuxWorkspace == "4E8A1C35-2B3C-4D5E-8F6A-7B8C9D0E1F27")
 }
 
 @Test func aPlaceWithOddValuesIsLeftOut() {
@@ -34,7 +32,6 @@ private func ago(_ s: TimeInterval) -> Date { now.addingTimeInterval(-s) }
     tmux=work; kill-server
     tmux_socket=default
     cmux=surface:1 --all
-    cmux_workspace=1
     """)
     #expect(p == SessionPlace())
     #expect(parsePlace("cwd=/").folder == nil)
@@ -167,4 +164,70 @@ private func visit(_ s: String, _ st: SessionRow.State, go: Bool = true) -> Sess
         #expect(p.tmuxSocket == nil); #expect(p.cwd == nil); #expect(p.pid == 77)
     }
     #expect(parsePlace("cwd=/w/Café 日本\n").folder == "Café 日本")
+}
+
+private let bg = "3f9c27d1-0a1b-4c2d-8e3f-5a6b7c8d9e0f"
+private func claude(_ pid: Int, _ sid: String, _ more: String = "") -> ClaudeProcess {
+    parseClaudeProcess(Data(#"{"pid":\#(pid),"sessionId":"\#(sid)","startedAt":1797890762828\#(more)}"#.utf8))!
+}
+
+@Test func whatClaudeNotesAboutAProcessIsRead() {
+    let p = claude(46462, bg, #","kind":"bg","jobId":"3f9c27d1""#)
+    #expect(p.background); #expect(p.job == "3f9c27d1"); #expect(p.showing == nil); #expect(p.started == Date(timeIntervalSince1970: 1797890762.828))
+    let host = claude(91440, "5b0e84a2", #","kind":"interactive","parkedJobId":"3f9c27d1""#)
+    #expect(!host.background); #expect(host.showing == "3f9c27d1")
+    #expect(claude(5, "a", #","jobId":"x; rm -rf ~""#).job == nil)        // it goes into a command
+    #expect(parseClaudeProcess(Data(#"{"pid":1,"sessionId":"a"}"#.utf8)) == nil)
+    #expect(parseClaudeProcess(Data(#"{"pid":7}"#.utf8)) == nil); #expect(parseClaudeProcess(Data("no".utf8)) == nil)
+}
+
+@Test func aBackgroundSessionIsWhereItsShown() {
+    let me = claude(46462, bg, #","kind":"bg","jobId":"3f9c27d1""#), host = claude(91440, "5b0e84a2", #","parkedJobId":"3f9c27d1""#)
+    let other = claude(74241, "7d15c90e", #","parkedJobId":"e24b6f38""#)
+    var place = parsePlace("pid=46462\n")
+    #expect(sessionWindow(bg, place, [other, me, host], attached: []) == .shownBy(91440))
+    #expect(sessionWindow(bg, place, [other, me], attached: []) == .hidden(job: "3f9c27d1"))
+    // `claude attach` in a terminal, by its short id or the whole one; attached beats the window it was sent off from.
+    let seen: [(pid: Int32, argv: [String])] = [(5, ["claude", "attach"]), (6, ["claude", "attach", "e24b6f38"]), (7, ["claude", "attach", "3f9c27d1"])]
+    #expect(sessionWindow(bg, place, [me, host], attached: seen) == .shownBy(7))
+    #expect(sessionWindow(bg, place, [me], attached: [(8, ["claude", "attach", bg])]) == .shownBy(8))
+    // The hook's own note is enough, whatever Claude's files say or don't.
+    place.background = true
+    #expect(sessionWindow(bg, place, [], attached: []) == .hidden(job: "3f9c27d1"))
+    #expect(sessionWindow("odd name", place, [], attached: []) == .hidden(job: nil))
+}
+
+@Test func aSessionInAWindowIsItsOwnPlace() {
+    let place = parsePlace("pid=741\ntty=/dev/ttys009\n")
+    #expect(sessionWindow("a", place, [], attached: []) == .own)
+    // A window that shows a background session now is still where its own session is.
+    #expect(sessionWindow("5b0e84a2", parsePlace("pid=91440\n"), [claude(91440, "5b0e84a2", #","parkedJobId":"3f9c27d1""#)], attached: []) == .own)
+    #expect(parsePlace("background=1\n").background); #expect(!parsePlace("background=0\n").background)
+}
+
+@Test func aPlaceIsMadeFromAProcesssEnvironment() {
+    let env = ["__CFBundleIdentifier": "com.cmuxterm.app", "CMUX_SURFACE_ID": "4E8A1C35-2B3C-4D5E-8F6A-7B8C9D0E1F21", "TMUX_PANE": "%3", "TMUX": "/tmp/tmux-501/default,1,0"]
+    let p = SessionPlace(env: env, pid: 91440, tty: "/dev/ttys007")
+    #expect(p.pid == 91440); #expect(p.tty == "/dev/ttys007"); #expect(p.app == "com.cmuxterm.app"); #expect(p.tmuxPane == "%3")
+    #expect(p.tmuxSocket == "/tmp/tmux-501/default"); #expect(p.cmuxSurface == "4E8A1C35-2B3C-4D5E-8F6A-7B8C9D0E1F21")
+    #expect(SessionPlace(env: ["__CFBundleIdentifier": "a\ntty=/dev/ttys001"], pid: 5, tty: nil) == SessionPlace(env: [:], pid: 5, tty: nil))
+}
+
+@Test func theEnvironmentFollowsTheArguments() {
+    func bytes(_ parts: [String]) -> [UInt8] { [2, 0, 0, 0] + parts.flatMap { Array($0.utf8) + [0] } }
+    let data = bytes(["/bin/claude", "", "", "claude", "A=notenv", "PATH=/bin", "X=1=2", "junk", "", "LATE=1"])
+    #expect(parseProcArgs2(data) == ["claude", "A=notenv"])
+    #expect(parseProcEnv(data) == ["PATH": "/bin", "X": "1=2"])
+    #expect(parseProcEnv([1, 0]) == nil); #expect(parseProcEnv(bytes(["/bin/x", "", "x", "y"])) == [:])
+}
+
+@Test func aPaneIsFoundWhereItIsNow() throws {
+    let w = "4E8A1C35-2B3C-4D5E-8F6A-7B8C9D0E1F25", ws = "4E8A1C35-2B3C-4D5E-8F6A-7B8C9D0E1F26", s = "4E8A1C35-2B3C-4D5E-8F6A-7B8C9D0E1F22"
+    func tree(_ w: String, _ ws: String) -> String {
+        #"{"windows":[{"id":"\#(s)","workspaces":[{"id":"\#(s)","panes":[{"surfaces":[{"id":"4E8A1C35-2B3C-4D5E-8F6A-7B8C9D0E1F21"}]}]}]},{"id":"\#(w)","workspaces":[{"id":"\#(ws)","panes":[{"surfaces":[]},{"surfaces":[{"id":"\#(s)"}]}]}]}]}"#
+    }
+    let at = try #require(cmuxWhere(tree(w, ws), surface: s.lowercased()))
+    #expect(at.window == w); #expect(at.workspace == ws)
+    #expect(cmuxWhere(tree(w, ws), surface: "4E8A1C35-2B3C-4D5E-8F6A-7B8C9D0E1F23") == nil)
+    #expect(cmuxWhere(tree("--all", ws), surface: s) == nil); #expect(cmuxWhere("no", surface: s) == nil)
 }

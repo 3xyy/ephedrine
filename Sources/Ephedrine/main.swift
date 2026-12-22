@@ -1590,7 +1590,7 @@ final class AppController: NSObject, NSApplicationDelegate, NSMenuDelegate, UNUs
         }
         if cmuxMenuWarning(cmuxRowState) != nil {
             menu.addItem(item("Enter the cmux password again", #selector(openCmuxSettings),
-                              tip: "Opens Settings › Claude Code. Until then Ephedrine doesn't watch cmux or type “continue” there.", symbol: "key"))
+                              tip: "Opens Settings › Agents. Until then Ephedrine doesn't watch cmux or type “continue” there.", symbol: "key"))
         }
         addBrowserItems(to: menu)
         addCaffeinateItem(to: menu)

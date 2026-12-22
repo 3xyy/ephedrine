@@ -226,6 +226,23 @@ public func parseCmuxSurfaces(_ output: String) -> [CmuxSurface] {
     return res
 }
 
+/// Where a pane is now, from the same listing. A pane keeps its id when it's
+/// moved to another workspace; the workspace in its shell's environment stays the old one.
+public func cmuxWhere(_ output: String, surface: String) -> (window: String, workspace: String)? {
+    guard let root = (try? JSONSerialization.jsonObject(with: Data(output.utf8))) as? [String: Any] else { return nil }
+    func list(_ d: [String: Any], _ k: String) -> [[String: Any]] { d[k] as? [[String: Any]] ?? [] }
+    for w in list(root, "windows") {
+        for ws in list(w, "workspaces") {
+            for s in list(ws, "panes").flatMap({ list($0, "surfaces") }) where (s["id"] as? String)?.uppercased() == surface.uppercased() {
+                guard let window = w["id"] as? String, let workspace = ws["id"] as? String,
+                      UUID(uuidString: window) != nil, UUID(uuidString: workspace) != nil else { return nil }
+                return (window, workspace)
+            }
+        }
+    }
+    return nil
+}
+
 /// What cmux's socket says to Ephedrine. `failed` carries cmux's own error
 /// line for anything that isn't about access (socket off, overloaded, quitting).
 public enum CmuxAccess: Equatable { case notInstalled, denied, needsPassword, badPassword, failed(String), ok }
@@ -266,7 +283,7 @@ public let cmuxNotConnectedText =
 /// The keychain's answer about the saved cmux password.
 public enum CmuxSavedPassword: Equatable { case none, saved, unreadable(Int32) }
 
-/// The cmux line in Settings › Claude Code. `access` is the last check's
+/// The cmux line in Settings › Agents. `access` is the last check's
 /// answer (nil: not checked yet), `panes` the terminal tabs it listed.
 public func cmuxStatusText(installed: Bool, running: Bool, password: CmuxSavedPassword, access: CmuxAccess?, panes: Int) -> String {
     if !installed { return "Not installed" }

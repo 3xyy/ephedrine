@@ -258,6 +258,15 @@ private func age(_ home: String, _ sid: String) {
                                            ofItemAtPath: home + "/.claude/ephedrine/places/" + sid)
 }
 
+@Test func aBackgroundSessionNotesNoWindow() {
+    let home = scratchHome()   // its environment is that of a window closed long ago
+    hook(home, ["busy", "300"], #"{"session_id":"s1","hook_event_name":"UserPromptSubmit","cwd":"/x/Coffee"}"#,
+         env: ["CLAUDE_CODE_SESSION_KIND": "bg", "__CFBundleIdentifier": "com.apple.Terminal", "TMUX_PANE": "%7", "CMUX_SURFACE_ID": "4E8A1C35-2B3C-4D5E-8F6A-7B8C9D0E1F24"])
+    let p = place(home, "s1")
+    #expect(p?.background == true); #expect(p?.pid == getpid()); #expect(p?.folder == "Coffee")
+    #expect(p?.app == nil); #expect(p?.tmuxPane == nil); #expect(p?.cmuxSurface == nil)
+}
+
 @Test func aPromptNotesWhereTheSessionRuns() {
     let home = scratchHome()
     let env = ["__CFBundleIdentifier": "com.apple.Terminal", "TMUX_PANE": "%7", "TMUX": "/private/tmp/tmux-501/default,123,0",

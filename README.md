@@ -74,7 +74,7 @@ Optional, for Terminal.app and cmux.
 
 ### Your sessions
 
-The menu lists the Claude Code, Codex and OpenCode sessions that are open: working, waiting for you or finished, with how long it's been. Click one to go to it: the right tab in Terminal and iTerm2, the pane in tmux, and in [cmux](#cmux) too once it's connected. For anything else the app itself comes to the front. A session that needs you gets its own line at the top of the menu, and clicking its notification goes there too. There's also a shortcut for it ("Go to the agent that needs you, or finished last"), which has no key until you give it one.
+The menu lists the Claude Code, Codex and OpenCode sessions that are open: working, waiting for you or finished, with how long it's been. Click one to go to it: the right tab in Terminal and iTerm2, the pane in tmux, and in [cmux](#cmux) too once it's connected. For anything else the app itself comes to the front. A Claude Code background session goes to the window that's showing it, and when none is, you get the command that opens it. A session that needs you gets its own line at the top of the menu, and clicking its notification goes there too. There's also a shortcut for it ("Go to the agent that needs you, or finished last"), which has no key until you give it one.
 
 Sessions show up here after their next prompt, once `ephedrine setup` has put the new hooks in.
 
@@ -146,7 +146,7 @@ Open the menu from the menu bar icon or with ⌃⌥⌘E. Open Settings with ⌘,
 | General | The on/off switch, extra things to stay awake for (a running Terminal command, `top` or `tail -f`, SSH, downloads, Claude busy in Terminal), Open at login, the App Nap switch, and the menu bar icon: its colors (match the menu bar, an orange spark, or colored by state) and whether your usage limits show beside it |
 | Sleep | What happens when Claude finishes (sleep once you're away, always sleep, or nothing), how long to wait, battery or adapter only, staying awake while plugged in, the battery limit for everything (down to 80, 50, 30, 20 or 10%, or only on the charger), and the level where Low Power Mode comes on |
 | Lid closed | Lid-closed mode, Remote Control check-ins, the screen lock, pausing apps, mute, keyboard light, Docker, Low Power Mode, the browser warning, the iPhone hotspot, and when to sleep anyway: heat, and how long the lid can stay shut |
-| Claude Code | Retry after API errors, continue after a usage limit resets, continue after a network outage (tmux), cmux, usage alerts |
+| Agents | Retry after API errors, continue after a usage limit resets, continue after a network outage (tmux), cmux, usage alerts |
 | Away | Apps "I'm leaving" never pauses, and apps it always pauses. Terminals, code editors, browsers, Xcode, Simulator, call apps and password managers are already on the first list |
 | Shortcuts | The keyboard shortcuts: record a new one, clear one, or reset them all |
 | Sounds | The on/off switch for sounds, and which sound plays for what |
@@ -205,7 +205,7 @@ Besides the usage meter, the only network request is an update check: every 6 ho
 
 The app is ad-hoc signed because I don't have an Apple Developer ID. macOS ties Terminal control and the keychain's Always Allow to the exact build, so after an upgrade it asks for those two again.
 
-The same goes for a cmux or hotspot password you saved: after an upgrade Ephedrine can't read it until you type it again, and until then it isn't watching cmux. If you'd rather not retype it, turn on "Keep saved passwords across updates" in Settings, Claude Code. Ephedrine then keeps a second copy in your keychain that macOS's own `security` tool can read, which no upgrade changes. The trade-off is that any program running as you can read that copy the same way without being asked, so it's off unless you turn it on. Turning it off removes the copies.
+The same goes for a cmux or hotspot password you saved: after an upgrade Ephedrine can't read it until you type it again, and until then it isn't watching cmux. If you'd rather not retype it, turn on "Keep saved passwords across updates" in Settings, Agents. Ephedrine then keeps a second copy in your keychain that macOS's own `security` tool can read, which no upgrade changes. The trade-off is that any program running as you can read that copy the same way without being asked, so it's off unless you turn it on. Turning it off removes the copies.
 
 One private API is involved: `SACLockScreenImmediate` (login.framework) locks the screen when the lid closes. If a macOS update removes it, that feature logs an error and everything else carries on. (DisplayServices is only used to put the brightness back if an older version was interrupted while it had dimmed the screen.)
 
@@ -256,7 +256,7 @@ These happen while lid-closed mode keeps the Mac awake with the lid shut and no 
 <details>
 <summary>Network outages and tmux nudges</summary>
 
-Ephedrine notices when the network drops and shows the length of the last gap in the menu. After an outage of 90 seconds or more, it can type `continue` into tmux panes you chose, in the Claude Code pane in Settings. A pane only gets typed into after you mark it by running this in tmux:
+Ephedrine notices when the network drops and shows the length of the last gap in the menu. After an outage of 90 seconds or more, it can type `continue` into tmux panes you chose, in the Agents pane in Settings. A pane only gets typed into after you mark it by running this in tmux:
 
 ```sh
 tmux set-option -p -t <pane> @ephedrine-nudge on
@@ -270,7 +270,7 @@ Settings shows the command with your pane filled in. Panes that are dead, in cop
 <details>
 <summary>cmux</summary>
 
-cmux is on the keep-running list, so it keeps going while you're away. For the Terminal helpers to work there too (typing `continue`, waiting out a usage limit, noticing Claude is busy), set cmux's Automation setting to Password mode, then type that password in Settings, Claude Code, cmux. Ephedrine keeps it in your keychain and hands it to cmux's command line through an environment variable. Until then Settings says "Not connected" and only Terminal.app is used. It only types into an empty Claude Code prompt or its limit menu, the same as in Terminal.
+cmux is on the keep-running list, so it keeps going while you're away. For the Terminal helpers to work there too (typing `continue`, waiting out a usage limit, noticing Claude is busy), set cmux's Automation setting to Password mode, then type that password in Settings, Agents, cmux. Ephedrine keeps it in your keychain and hands it to cmux's command line through an environment variable. Until then Settings says "Not connected" and only Terminal.app is used. It only types into an empty Claude Code prompt or its limit menu, the same as in Terminal.
 
 </details>
 

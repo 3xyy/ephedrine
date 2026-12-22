@@ -11,7 +11,7 @@ enum SettingsPane: String, CaseIterable, Identifiable {
         case .general: return "General"
         case .sleep: return "Sleep"
         case .lid: return "Lid closed"
-        case .claude: return "Claude Code"
+        case .claude: return "Agents"
         case .away: return "Away"
         case .shortcuts: return "Shortcuts"
         case .sounds: return "Sounds"
@@ -54,14 +54,14 @@ final class SettingsUI: ObservableObject {
     @Published var pane: SettingsPane? = .now
     @Published var loginChanged = 0           // bumped after a toggle so it redraws right away
     @Published var notifications = "Checking…"
-    @Published var cmuxPassword = ""          // typed in Claude Code › cmux, cleared once saved to the keychain
+    @Published var cmuxPassword = ""          // typed in Agents › cmux, cleared once saved to the keychain
     @Published var hotspotSSID = ""           // typed in Lid › iPhone hotspot, filled from the saved name when the pane opens
     @Published var hotspotPassword = ""       // cleared once saved to the keychain
     @Published var hotspotMessage = ""        // why the last Save did nothing
     @Published var cmuxSavedAt: Date?         // when Save last worked, for the 4-second "Saved" label
     @Published var hotspotSavedAt: Date?
     @Published var reportCopiedAt: Date?
-    @Published var tmuxTarget = ""            // typed in Claude Code › tmux panes, cleared once added
+    @Published var tmuxTarget = ""            // typed in Agents › tmux panes, cleared once added
     @Published var soundNames: [String] = []  // the sounds on this Mac, listed when the Sounds pane opens
 }
 

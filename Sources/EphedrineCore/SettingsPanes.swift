@@ -106,7 +106,7 @@ public enum SettingsBanners {
         return ("Lid-closed mode is ready", works, nil)
     }
 
-    /// The Claude Code pane's banner: retries, limit waits and cmux in one place.
+    /// The Agents pane's banner: retries, limit waits and cmux in one place.
     public static func claude(autoContinue: AutoContinueMode, autoResumeLimit: Bool, cmux: CmuxRowState)
         -> (headline: String, sentence: String) {
         var cmuxConnected = false
