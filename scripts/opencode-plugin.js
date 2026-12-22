@@ -12,18 +12,24 @@
 //   opencode-<session>~wait          "<since> question <folder>": it asked for
 //                                    an answer or a permission and has none yet
 //   opencode-<session>~stopped       stopped with Esc at this time, not finished
+//
+// Beside them, places/opencode-<session> says where the session runs, one
+// fact per line, for the menu's Sessions list (see hook.sh, which does the same).
 
 import * as fs from "node:fs";
 import * as os from "node:os";
 import * as path from "node:path";
 
 const DIR = path.join(os.homedir(), ".claude", "ephedrine", "sessions");
+const PLACES = path.join(os.homedir(), ".claude", "ephedrine", "places");
 const SHORT = 600;    // a turn generating; renewed while its events keep coming
 const TOOL = 7200;    // one tool call, which can run a long build without events
 const written = new Map();   // marker name -> expiry we last wrote
 const parents = new Map();   // child session -> parent session
 const busy = new Set();      // marker names (sessions) we hold busy
 const asks = new Map();      // open question or permission -> { sid, tool }
+const dirs = new Map();      // session -> the folder it works in
+const placed = new Set();    // sessions whose place we wrote
 
 const clean = (s) => String(s).replace(/[^A-Za-z0-9._-]/g, "");
 const now = () => Math.floor(Date.now() / 1000);
@@ -69,6 +75,29 @@ function put(name, text) {
   } catch (_) {}
 }
 
+// Where this session runs. Its date is when the turn began, or ended (touched).
+function notePlace(sid, folder) {
+  if (!sid || parents.has(sid)) return;
+  const e = process.env;
+  const facts = { cwd: folder || dirs.get(sid) || process.cwd(), pid: process.pid, app: e.__CFBundleIdentifier, tmux: e.TMUX_PANE,
+                  tmux_socket: e.TMUX_PANE && (e.TMUX || "").split(",")[0], cmux: e.CMUX_SURFACE_ID, cmux_workspace: e.CMUX_WORKSPACE_ID };
+  const text = Object.entries(facts).filter(([, v]) => v && !/[\x00-\x1f]/.test(v)).map(([k, v]) => `${k}=${v}\n`).join("");
+  try {
+    fs.mkdirSync(PLACES, { recursive: true, mode: 0o700 });
+    fs.writeFileSync(path.join(PLACES, `opencode-${clean(sid)}`), text, { mode: 0o600 });
+    placed.add(sid);
+  } catch (_) {}
+}
+
+function touchPlace(sid) {
+  try { fs.utimesSync(path.join(PLACES, `opencode-${clean(sid)}`), new Date(), new Date()); } catch (_) {}
+}
+
+function dropPlace(sid) {
+  placed.delete(sid);
+  try { fs.unlinkSync(path.join(PLACES, `opencode-${clean(sid)}`)); } catch (_) {}
+}
+
 // It waits for its human. After 6 s without an answer Ephedrine says so.
 const waitOf = (sid) => `opencode-${clean(parents.get(sid) || sid)}~wait`;
 
@@ -79,7 +108,10 @@ if (!globalThis[EXIT]) {
   globalThis[EXIT] = new Set();
   process.once("exit", () => { for (const clear of globalThis[EXIT]) clear(); });
 }
-globalThis[EXIT].add(() => { for (const name of [...written.keys()]) remove(name); });
+globalThis[EXIT].add(() => {
+  for (const name of [...written.keys()]) remove(name);
+  for (const sid of [...placed]) dropPlace(sid);
+});
 
 function asked(id, sid, dir, call) {
   if (!id || !sid || asks.has(id)) return;
@@ -115,7 +147,7 @@ function remove(name) {
 function markBusy(sid) {
   if (!sid) return;
   const name = base(sid);
-  if (!busy.has(name)) remove(`${name}~stopped`);
+  if (!busy.has(name)) { remove(`${name}~stopped`); notePlace(sid); }
   busy.add(name);
   write(name, SHORT);
 }
@@ -127,6 +159,7 @@ function markIdle(sid, { stopped = false, over = stopped } = {}) {
   const name = base(sid);
   if (stopped && !parents.has(sid)) put(`${name}~stopped`, now());   // first, so it never just looks finished
   for (const [id, ask] of [...asks]) if (ask.sid === sid) forget(id);
+  if (busy.has(name)) touchPlace(sid);
   busy.delete(name);
   remove(name);
   // Its tool calls end with it, and a session's own end takes its subagents along.
@@ -168,6 +201,8 @@ function handle(event, folder) {   // folder: 1.x's project; 2.x events carry th
   if (!event || typeof event !== "object") return;
   const p = props(event);
   const sid = sessionOf(event);
+  const dir = (event.location && event.location.directory) || (p.info && p.info.directory) || folder;
+  if (sid && dir) dirs.set(sid, dir);
   switch (event.type) {
     case "session.created":
     case "session.updated": {
@@ -195,7 +230,9 @@ function handle(event, folder) {   // folder: 1.x's project; 2.x events carry th
       return;
     case "session.deleted":
       markIdle(sid || (p.info && p.info.id), { over: true });
+      dropPlace(sid || (p.info && p.info.id));
       parents.delete(sid);
+      dirs.delete(sid);
       return;
     case "session.execution.interrupted":
       markIdle(sid, { stopped: p.reason === "user", over: true });

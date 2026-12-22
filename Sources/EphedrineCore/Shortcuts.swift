@@ -31,11 +31,12 @@ public struct KeyShortcut: Codable, Equatable, Hashable {
 
 /// What a shortcut can do: the menu's main actions.
 public enum ShortcutAction: String, CaseIterable, Codable {
-    case openMenu, leaving, stayAwake, keepAwake, settings
+    case openMenu, needsYou, leaving, stayAwake, keepAwake, settings
 
     public var label: String {
         switch self {
         case .openMenu:  return "Open the Ephedrine menu"
+        case .needsYou:  return "Go to the agent that needs you, or finished last"
         case .leaving:   return "I'm leaving, or I'm back"
         case .stayAwake: return "Stay awake until I turn it off, or turn it off"
         case .keepAwake: return "Turn keeping awake for Claude on or off"

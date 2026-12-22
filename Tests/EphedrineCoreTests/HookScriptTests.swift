@@ -1,4 +1,5 @@
 import Testing
+@testable import EphedrineCore
 import Foundation
 
 // Runs scripts/hook.sh as Claude Code would: event JSON on stdin, HOME pointed
@@ -14,11 +15,11 @@ private func scratchHome() -> String {
     return dir
 }
 
-private func hook(_ home: String, _ args: [String], _ json: String, plutil: String? = nil) {
+private func hook(_ home: String, _ args: [String], _ json: String, plutil: String? = nil, env: [String: String] = [:]) {
     let p = Process()
     p.executableURL = URL(fileURLWithPath: "/bin/sh")
     p.arguments = [hookScript] + args
-    p.environment = ["HOME": home, "PATH": "/usr/bin:/bin"].merging(plutil.map { ["EPHEDRINE_PLUTIL": $0] } ?? [:]) { a, _ in a }
+    p.environment = ["HOME": home, "PATH": "/usr/bin:/bin"].merging(plutil.map { ["EPHEDRINE_PLUTIL": $0] } ?? [:]) { a, _ in a }.merging(env) { a, _ in a }
     let input = Pipe()
     p.standardInput = input
     p.standardOutput = FileHandle.nullDevice
@@ -240,4 +241,68 @@ private func expiryWord(_ home: String, _ marker: String) -> Double {
         #expect(markers(home) == ["s1"], "\(odd)")
         hook(home, ["idle"], #"{"session_id":"s1","hook_event_name":"SessionEnd"}"#)
     }
+}
+
+// ── places: where a session runs, for the menu's Sessions ──
+
+private func place(_ home: String, _ sid: String) -> SessionPlace? {
+    (try? String(contentsOfFile: home + "/.claude/ephedrine/places/" + sid, encoding: .utf8)).map(parsePlace)
+}
+
+private func placeDate(_ home: String, _ sid: String) -> Date? {
+    (try? FileManager.default.attributesOfItem(atPath: home + "/.claude/ephedrine/places/" + sid))?[.modificationDate] as? Date
+}
+
+private func age(_ home: String, _ sid: String) {
+    try? FileManager.default.setAttributes([.modificationDate: Date(timeIntervalSince1970: 1000)],
+                                           ofItemAtPath: home + "/.claude/ephedrine/places/" + sid)
+}
+
+@Test func aPromptNotesWhereTheSessionRuns() {
+    let home = scratchHome()
+    let env = ["__CFBundleIdentifier": "com.apple.Terminal", "TMUX_PANE": "%7", "TMUX": "/private/tmp/tmux-501/default,123,0",
+               "CMUX_SURFACE_ID": "4E8A1C35-2B3C-4D5E-8F6A-7B8C9D0E1F24"]
+    hook(home, ["busy", "300"], #"{"session_id":"s1","hook_event_name":"UserPromptSubmit","cwd":"/Users/x/My Docs/Coffee"}"#, env: env)
+    let p = place(home, "s1")
+    #expect(p?.cwd == "/Users/x/My Docs/Coffee")
+    #expect(p?.pid == getpid())        // the hook's parent here: these tests
+    #expect(p?.app == "com.apple.Terminal"); #expect(p?.tmuxPane == "%7")
+    #expect(p?.tmuxSocket == "/private/tmp/tmux-501/default")
+    #expect(p?.cmuxSurface == "4E8A1C35-2B3C-4D5E-8F6A-7B8C9D0E1F24")
+    let mode = (try? FileManager.default.attributesOfItem(atPath: home + "/.claude/ephedrine/places/s1"))?[.posixPermissions] as? Int
+    #expect(mode == 0o600)             // it names a folder you work in
+}
+
+@Test func aPlaceIsNotedOnceATurnAndDatedWhenItEnds() {
+    let home = scratchHome()
+    hook(home, ["busy", "7200"], #"{"session_id":"s1","hook_event_name":"PreToolUse","tool_name":"Bash","tool_use_id":"t1","cwd":"/a/one"}"#)
+    #expect(place(home, "s1")?.folder == "one")           // a session older than this hook
+    age(home, "s1")
+    hook(home, ["busy", "300"], #"{"session_id":"s1","hook_event_name":"PostToolUse","tool_name":"Bash","tool_use_id":"t1","cwd":"/a/two"}"#)
+    #expect(place(home, "s1")?.folder == "one"); #expect(placeDate(home, "s1") == Date(timeIntervalSince1970: 1000))
+    hook(home, ["idle"], #"{"session_id":"s1","hook_event_name":"Stop"}"#)
+    #expect(abs(placeDate(home, "s1")?.timeIntervalSinceNow ?? 99) < 10)
+    hook(home, ["busy", "300"], #"{"session_id":"s1","hook_event_name":"UserPromptSubmit","cwd":"/a/two"}"#)
+    #expect(place(home, "s1")?.folder == "two")
+    hook(home, ["idle"], #"{"session_id":"s1","hook_event_name":"SessionEnd"}"#)
+    #expect(place(home, "s1") == nil)
+}
+
+@Test func aShellBetweenTheAgentAndItsHookIsSkipped() {
+    let home = scratchHome()
+    let json = home + "/event.json"
+    try? #"{"session_id":"s1","hook_event_name":"UserPromptSubmit","cwd":"/a/one"}"#.write(toFile: json, atomically: true, encoding: .utf8)
+    let p = Process()
+    p.executableURL = URL(fileURLWithPath: "/bin/zsh")
+    p.arguments = ["-c", "/bin/sh -c '/bin/sh \"\(hookScript)\" busy 300 codex < \"\(json)\"; true'; true"]   // "; true" keeps each shell around
+    p.environment = ["HOME": home, "PATH": "/usr/bin:/bin"]
+    try? p.run(); p.waitUntilExit()
+    #expect(place(home, "codex-s1")?.pid == getpid())
+}
+
+@Test func anUnnamedSessionHasNoPlace() {
+    let home = scratchHome()
+    hook(home, ["busy", "300"], #"{"hook_event_name":"UserPromptSubmit","cwd":"/a/one"}"#)
+    hook(home, ["busy", "300", "codex"], #"{"hook_event_name":"UserPromptSubmit","cwd":"/a/one"}"#)
+    #expect(((try? FileManager.default.contentsOfDirectory(atPath: home + "/.claude/ephedrine/places")) ?? []).isEmpty)
 }

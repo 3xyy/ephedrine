@@ -87,6 +87,41 @@ now=$(date +%s)
 # reach a removal below.
 mark="${dir:?}/${sid:?}"
 
+# Where the session runs, for the menu's Sessions and "go to it": one fact per
+# line in places/<sid>. Written at each prompt, since a resumed session may be
+# in another window. The file's date is when the turn began, or ended (touched
+# under idle). SessionEnd removes it, and the app those whose process is gone.
+place="$HOME/.claude/ephedrine/places/${sid:?}"
+say() { case "$2" in ''|*[[:cntrl:]]*) ;; *) printf '%s=%s\n' "$1" "$2" ;; esac; }
+note_place() {
+    [ "$sid" = "${agent:+$agent-}default" ] && return 0
+    [ "$event" = "UserPromptSubmit" ] || [ ! -e "$place" ] || return 0
+    folder=$(field cwd | tr -d '[:cntrl:]')
+    # The agent is the first one up that isn't a shell between it and this script.
+    pid=$PPID; tty=""; tries=0
+    while [ "$tries" -lt 6 ] && [ "${pid:-0}" -gt 1 ]; do
+        set -f
+        # shellcheck disable=SC2046
+        set -- $(ps -o ppid=,tty=,comm= -p "$pid" 2>/dev/null)
+        set +f
+        [ $# -ge 3 ] || return 0
+        up=$1; tty=$2; shift 2; name="$*"
+        case "${name##*/}" in sh|bash|zsh|dash|ksh|fish|env|-*) pid=$up ;; *) break ;; esac
+        tries=$(( tries + 1 ))
+    done
+    case "$tty" in tty*) tty="/dev/$tty" ;; *) tty="" ;; esac
+    (
+        umask 077
+        mkdir -p "${place%/*}"
+        {
+            say cwd "$folder"; say pid "$pid"; say tty "$tty"; say app "${__CFBundleIdentifier:-}"
+            say tmux "${TMUX_PANE:-}"; [ -n "${TMUX_PANE:-}" ] && say tmux_socket "${TMUX%%,*}"
+            say cmux "${CMUX_SURFACE_ID:-}"; say cmux_workspace "${CMUX_WORKSPACE_ID:-}"
+        } > "${place%/*}/.$sid.$$"
+        mv -f "${place%/*}/.$sid.$$" "$place"
+    ) 2>/dev/null
+}
+
 case "$action" in
     busy)
         # A subagent hands its report over with a tool call, and that call's
@@ -100,6 +135,7 @@ case "$action" in
                 # A call the interrupt cut short, reported late: the turn stays over.
                 [ -z "$aid" ] && [ -e "$mark~stopped" ] && exit 0 ;;
         esac
+        note_place
         [ -z "$aid" ] && rm -f "${mark:?}~stopped"
         # Work goes on, so the wait is over. A subagent at work says nothing
         # about a question the main turn asked; it may about a permission.
@@ -123,6 +159,7 @@ case "$action" in
         fi
         ;;
     idle)
+        if [ "$event" = "SessionEnd" ]; then rm -f "${place:?}"; elif [ -e "$place" ]; then touch "$place"; fi
         keep_agents=""
         [ "$event" = "Stop" ] && keep_agents=1
         if [ "$event" = "Interrupt" ]; then

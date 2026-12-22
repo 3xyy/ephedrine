@@ -224,11 +224,14 @@ private let nodePath = ["/opt/homebrew/bin/node", "/usr/local/bin/node"].first {
 
 private let driver = """
 import * as fs from "node:fs";
-const [plugin, stepsFile, mode] = process.argv.slice(2);
+const [plugin, stepsFile, how] = process.argv.slice(2);
+const [mode, look] = how.split(":");   // "v2:places" looks at the places, not the markers
 const mod = await import(plugin);
 const steps = JSON.parse(fs.readFileSync(stepsFile, "utf8"));
 const dir = process.env.HOME + "/.claude/ephedrine/sessions";
-const snap = () => { let n = []; try { n = fs.readdirSync(dir).sort(); } catch (_) {} return n.join(","); };
+const places = process.env.HOME + "/.claude/ephedrine/places/";
+const facts = (n) => { const t = fs.readFileSync(places + n, "utf8"); return `${n} ${/^cwd=(.*)$/m.exec(t)[1]}${t.includes(`pid=${process.pid}\\n`) ? "" : " wrong pid"}`; };
+const snap = () => { if (look) { try { return fs.readdirSync(places).sort().map(facts).join(","); } catch (_) { return ""; } } let n = []; try { n = fs.readdirSync(dir).sort(); } catch (_) {} return n.join(","); };
 const out = [];
 if (mode === "v2") {
   // OpenCode 2.x: default export's setup(api), events from api.event.subscribe().
@@ -314,6 +317,28 @@ private func drivePlugin(_ steps: String, mode: String, home: String = scratch("
         ""]
     for mode in ["v1", "server"] { #expect(try drivePlugin(steps, mode: mode) == expected, "\(mode)") }
     #expect(agentForSession("opencode-ses_main") == .opencode)
+}
+
+// Where each session runs, for the menu's Sessions: from its first turn until
+// it's deleted or OpenCode quits, never a subagent's.
+@Test(.enabled(if: nodePath != nil, "needs node")) func openCodePluginNotesWhereSessionsRun() throws {
+    let v2 = """
+    [{"type": "session.created", "data": {"sessionID": "ses_main"}, "location": {"directory": "/w/Coffee"}},
+     {"type": "session.execution.started", "data": {"sessionID": "ses_main"}},
+     {"type": "session.created", "data": {"sessionID": "ses_kid", "parentID": "ses_main"}, "location": {"directory": "/w/Coffee"}},
+     {"type": "session.execution.started", "data": {"sessionID": "ses_kid"}},
+     {"type": "session.execution.succeeded", "data": {"sessionID": "ses_main"}},
+     {"type": "session.deleted", "data": {"sessionID": "ses_main"}}]
+    """
+    let there = "opencode-ses_main /w/Coffee"
+    #expect(try drivePlugin(v2, mode: "v2:places") == ["", there, there, there, there, "", ""])
+    let v1 = """
+    [{"event": {"type": "session.status", "properties": {"sessionID": "ses_main", "status": {"type": "busy"}}}},
+     {"event": {"type": "session.status", "properties": {"sessionID": "ses_main", "status": {"type": "idle"}}}}]
+    """
+    let home = scratch("ocplaces")
+    #expect(try drivePlugin(v1, mode: "server:places", home: home) == ["opencode-ses_main /x/One", "opencode-ses_main /x/One", ""])
+    #expect(((try? FileManager.default.contentsOfDirectory(atPath: home + "/.claude/ephedrine/places")) ?? ["?"]).isEmpty)   // it quit
 }
 
 // Review 2026-12-21: Codex writes a new table (an MCP server, a folder's trust)

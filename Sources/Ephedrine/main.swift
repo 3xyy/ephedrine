@@ -192,6 +192,8 @@ final class AppController: NSObject, NSApplicationDelegate, NSMenuDelegate, UNUs
     var armed = false
     var awayMode = false
     var waitNotices = WaitNotices()        // which waiting agents were announced
+    var sessionTitles: [String: (path: String, size: UInt64, title: String?)] = [:]   // Sessions.swift
+    var lastVisited: String?          // the session the shortcut or the menu went to last
     var shownWaits: Set<String> = []
     var inputClock = InputClock()
     var lastInputAt = Date.distantPast, lastTerminalInputAt = Date.distantPast
@@ -935,6 +937,10 @@ final class AppController: NSObject, NSApplicationDelegate, NSMenuDelegate, UNUs
         if resp.notification.request.identifier == "ka_cmuxpassword" {
             openCmuxSettings()
         }
+        let id = resp.notification.request.identifier
+        if id.hasPrefix("ka_wait_"), resp.actionIdentifier == UNNotificationDefaultActionIdentifier {
+            goToSession(String(id.dropFirst("ka_wait_".count)))
+        }
         if resp.actionIdentifier == "TURN_BACK_ON" {
             settings.enabled = true
             logLine("turned keep awake back on from the link notification")
@@ -989,7 +995,8 @@ final class AppController: NSObject, NSApplicationDelegate, NSMenuDelegate, UNUs
             logLine("needs you: \(agentForSession(w.session).displayName) (\(w.kind.rawValue))")
             playSound(.needsYou)
             guard settings.notifyNeedsYou else { continue }
-            let c = UNMutableNotificationContent(); c.title = w.title; c.body = w.body
+            let c = UNMutableNotificationContent(); c.title = w.title
+            c.body = w.body + (canGoToSession(w.session) ? " Click to go there." : "")
             UNUserNotificationCenter.current().add(UNNotificationRequest(identifier: "ka_wait_\(w.session)", content: c, trigger: nil))
             shownWaits.insert(w.session)
         }
@@ -1747,6 +1754,7 @@ final class AppController: NSObject, NSApplicationDelegate, NSMenuDelegate, UNUs
         cardItem.view = StatusCardView(status: menuStatus(), glyph: glyph, tint: tint)
         menu.addItem(cardItem)
         addAlertItems(to: menu)
+        addSessionItems(to: menu)
         menu.addItem(.separator())
 
         // Claude usage: a custom view with a bar per limit; clicking refreshes it in place
@@ -1811,6 +1819,8 @@ final class AppController: NSObject, NSApplicationDelegate, NSMenuDelegate, UNUs
         switch a {
         case .openMenu:
             statusItem.button?.performClick(nil)
+        case .needsYou:
+            goToNextSession()
         case .leaving:
             setAway(.toggle, "shortcut")
         case .stayAwake:

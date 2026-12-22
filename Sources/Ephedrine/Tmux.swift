@@ -7,13 +7,13 @@ private let tmuxQueue = DispatchQueue(label: "ephedrine.tmux")
 /// A gap that ended longer ago than this is stale: never type for it.
 private let nudgeFreshness: TimeInterval = 30
 
-private func tmuxPath() -> String? {
+func tmuxPath() -> String? {
     ["/opt/homebrew/bin/tmux", "/usr/local/bin/tmux", "/usr/bin/tmux"]
         .first { FileManager.default.isExecutableFile(atPath: $0) }
 }
 
 /// One tmux call, never waiting more than `timeout` for it.
-private func runTmux(_ path: String, _ args: [String], timeout: TimeInterval = 5) -> ProcRun {
+func runTmux(_ path: String, _ args: [String], timeout: TimeInterval = 5) -> ProcRun {
     // TMUX would pick the server of whatever launched us; always use the default one.
     runProcess(path, args, tweakEnv: { $0["TMUX"] = nil; $0["TMUX_PANE"] = nil }, timeout: timeout)
 }
