@@ -71,6 +71,7 @@ public struct ClaudeProcess: Equatable, Sendable {
     public let background: Bool
     public let job: String?         // a background session's short id, what `claude attach` takes
     public let showing: String?     // the background session on this process's screen instead of its own
+    public let name: String?        // `claude attach` takes a part of it too
     public let started: Date?
 }
 
@@ -79,6 +80,7 @@ public func parseClaudeProcess(_ data: Data) -> ClaudeProcess? {
           let pid = (d["pid"] as? NSNumber)?.int32Value, pid > 1, let sid = d["sessionId"] as? String else { return nil }
     func job(_ k: String) -> String? { (d[k] as? String).flatMap { validJob($0) ? $0 : nil } }
     return ClaudeProcess(pid: pid, session: sid, background: d["kind"] as? String == "bg", job: job("jobId"), showing: job("parkedJobId"),
+                         name: (d["name"] as? String).flatMap { $0.isEmpty ? nil : $0 },
                          started: (d["startedAt"] as? NSNumber).map { Date(timeIntervalSince1970: $0.doubleValue / 1000) })
 }
 
@@ -95,17 +97,30 @@ public enum SessionWindow: Equatable, Sendable {
 /// runs apart from any terminal, and its environment is from whichever window
 /// started Claude's daemon, long closed maybe. The window is that of the
 /// process showing it: the one it was sent off from, or a `claude attach`.
-public func sessionWindow(_ sid: String, _ place: SessionPlace, _ procs: [ClaudeProcess], attached: [(pid: Int32, argv: [String])]) -> SessionWindow {
+public func sessionWindow(_ sid: String, _ place: SessionPlace, _ procs: [ClaudeProcess],
+                          running: () -> [(pid: Int32, argv: [String])]) -> SessionWindow {
     let own = procs.first { $0.session == sid && $0.pid == place.pid } ?? procs.first { $0.session == sid }
     guard place.background || own?.background == true else { return .own }
     let short = String(sid.prefix(8))
     guard let job = own?.job ?? (validJob(short) ? short : nil) else { return .hidden(job: nil) }
-    for a in attached {
-        guard let i = a.argv.firstIndex(of: "attach"), i > 0, i + 1 < a.argv.count else { continue }
-        if [job, sid].contains(a.argv[i + 1]) { return .shownBy(a.pid) }
+    let commands = running()
+    func attached(_ to: (String) -> Bool) -> Int32? {
+        commands.first { c in
+            guard let i = c.argv.firstIndex(of: "attach"), i + 1 < c.argv.count, c.argv[..<i].contains(where: { $0.contains("claude") }) else { return false }
+            return to(c.argv[i + 1])
+        }?.pid
     }
+    if let pid = attached({ $0 == job || $0 == sid }) { return .shownBy(pid) }
     if let p = procs.first(where: { $0.showing == job && $0.pid != own?.pid }) { return .shownBy(p.pid) }
+    if let name = own?.name, let pid = attached({ !$0.isEmpty && name.range(of: $0, options: .caseInsensitive) != nil }) { return .shownBy(pid) }
     return .hidden(job: job)
+}
+
+/// The cmux pane a session is in, if it is in one. An editor opened from a pane
+/// hands that pane's id down to its own terminals, so the app above the
+/// session has a say (`host`, nil when there is none to be found).
+public func cmuxPane(_ p: SessionPlace, host: String?, cmux: String) -> String? {
+    host == nil || host == cmux ? p.cmuxSurface : nil
 }
 
 /// One open session, for the menu.

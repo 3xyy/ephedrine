@@ -195,9 +195,9 @@ struct GeneralPane: View {
             SettingsBanner(symbol: SettingsPane.general.symbol, headline: banner.headline, sentence: banner.sentence)
             SettingsColumns {
                 SettingsCard(symbol: "cup.and.saucer", title: "Keep awake") {
-                    SettingsRow("Keep awake while Claude is working",
-                                subtitle: "Keeps the Mac awake while Claude Code, or anything ticked below, is working, then sleeps the way you set under Sleep. Off means normal macOS sleep. Stay awake, I'm leaving and lid sessions work either way.") {
-                        Toggle("Keep awake while Claude is working", isOn: $settings.enabled).toggleStyle(ClayToggleStyle())
+                    SettingsRow("Keep awake while agents work",
+                                subtitle: "Keeps the Mac awake while Claude Code, Codex, OpenCode or anything ticked below is working, then sleeps the way you set under Sleep. Off means normal macOS sleep. Stay awake, I'm leaving and lid sessions work either way.") {
+                        Toggle("Keep awake while agents work", isOn: $settings.enabled).toggleStyle(ClayToggleStyle())
                     }
                 }
                 SettingsCard(symbol: "plus.circle", title: "Also keep awake while…") {
@@ -218,7 +218,7 @@ struct GeneralPane: View {
             } right: {
                 SettingsCard(symbol: "display", title: "Screen and login") {
                     SettingsRow("Let the screen sleep during background tasks",
-                                subtitle: "When only a background task or a usage-limit wait is keeping the Mac awake, the display may still turn off. The screen stays on while Claude is working or while you've chosen to stay awake.") {
+                                subtitle: "When only a background task or a usage-limit wait is keeping the Mac awake, the display may still turn off. The screen stays on while an agent is working or while you've chosen to stay awake.") {
                         Toggle("Let the screen sleep during background tasks", isOn: $settings.allowDisplaySleep).toggleStyle(ClayToggleStyle())
                     }
                     SettingsRow("Open at login") {
@@ -232,9 +232,9 @@ struct GeneralPane: View {
                     }
                 }
                 SettingsCard(symbol: "zzz", title: "App Nap") {
-                    SettingsRow("Never let App Nap slow down terminals, editors and Claude",
+                    SettingsRow("Never let App Nap slow down terminals, editors and agents",
                                 subtitle: "Writes NSAppSleepDisabled into those apps' settings and puts the old value back when you turn this off. Each app picks it up the next time it opens.") {
-                        Toggle("Never let App Nap slow down terminals, editors and Claude", isOn: $settings.appNapOffForAgents)
+                        Toggle("Never let App Nap slow down terminals, editors and agents", isOn: $settings.appNapOffForAgents)
                             .toggleStyle(ClayToggleStyle())
                     }
                     if settings.appNapOffForAgents, !appNapInstalledNames.isEmpty {
@@ -285,7 +285,7 @@ struct SleepPane: View {
         VStack(alignment: .leading, spacing: 16) {
             SettingsBanner(symbol: SettingsPane.sleep.symbol, headline: banner.headline, sentence: banner.sentence)
             SettingsColumns {
-                SettingsCard(symbol: "checkmark.circle", title: "When Claude finishes") {
+                SettingsCard(symbol: "checkmark.circle", title: "When agents finish") {
                     SettingsRow("Then", subtitle: settings.finishMode.tip) {
                         Picker("Then", selection: $settings.finishMode) {
                             ForEach(FinishMode.allCases, id: \.self) { Text($0.label).tag($0) }
@@ -316,7 +316,7 @@ struct SleepPane: View {
                 }
                 SettingsCard(symbol: "powerplug", title: "On the charger") {
                     SettingsRow("Stay awake while plugged in",
-                                subtitle: "Whether or not anything is working. Unplug it and it sleeps as usual, right away if the lid is shut. “I'm leaving” still lets it sleep once Claude is done, and so does a Mac that gets too hot.") {
+                                subtitle: "Whether or not anything is working. Unplug it and it sleeps as usual, right away if the lid is shut. “I'm leaving” still lets it sleep once the agents are done, and so does a Mac that gets too hot.") {
                         Toggle("Stay awake while plugged in", isOn: $settings.awakeOnCharger).toggleStyle(ClayToggleStyle())
                     }
                     SettingsRow("Keep the screen on", subtitle: "So the Mac doesn't lock by itself either. Off, the screen turns off as set in System Settings and only the Mac stays awake.") {
@@ -332,16 +332,16 @@ struct SleepPane: View {
             } right: {
                 SettingsCard(symbol: "battery.50", title: "On battery") {
                     SettingsRow("Keep it awake",
-                                subtitle: "Covers everything Ephedrine keeps awake for: Claude, “I'm leaving”, Stay awake and the lid. At the limit it lets the Mac sleep until you plug it in, so the battery never runs flat. Above it, “Also keep awake while…” gets an hour at most on battery, and so does a usage-limit wait while the lid is open. Close the lid while you're at the Mac and the wait is held until the reset.") {
+                                subtitle: "Covers everything Ephedrine keeps awake for: agents, “I'm leaving”, Stay awake and the lid. At the limit it lets the Mac sleep until you plug it in, so the battery never runs flat. Above it, “Also keep awake while…” gets an hour at most on battery, and so does a usage-limit wait while the lid is open. Close the lid while you're at the Mac and the wait is held until the reset.") {
                         Picker("Keep it awake", selection: $settings.batteryFloor) {
                             ForEach([80, 50, 30, 20, 10], id: \.self) { Text("Down to \($0)%").tag($0) }
                             Text("Only on the charger").tag(lidOnlyPluggedIn)
                         }
                         .pickerStyle(.menu)
                     }
-                    SettingsRow("Pause Claude at the limit when you're away",
-                                subtitle: "Claude Code keeps the Mac awake by itself, so at the limit Ephedrine pauses it once you're away (the lid shut, “I'm leaving”, or the screen gone to sleep by itself while Claude works, after a 10-second heads-up; a video or a call keeps the screen on, so they never count) and puts the Mac to sleep. It picks up where it was when you plug in or come back. While you're at the Mac you get a notification instead.") {
-                        Toggle("Pause Claude at the limit when you're away", isOn: $settings.batteryPauseClaude).toggleStyle(ClayToggleStyle())
+                    SettingsRow("Pause agents at the limit when you're away",
+                                subtitle: "Claude Code keeps the Mac awake by itself, so at the limit Ephedrine pauses it and any other agent once you're away (the lid shut, “I'm leaving”, or the screen gone to sleep by itself while they work, after a 10-second heads-up; a video or a call keeps the screen on, so they never count) and puts the Mac to sleep. They pick up where they were when you plug in or come back. While you're at the Mac you get a notification instead.") {
+                        Toggle("Pause agents at the limit when you're away", isOn: $settings.batteryPauseClaude).toggleStyle(ClayToggleStyle())
                     }
                     .disabled(settings.batteryFloor >= lidOnlyPluggedIn)
                     SettingsRow("Low Power Mode below",

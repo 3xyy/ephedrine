@@ -38,7 +38,7 @@ extension AppController {
         // Say once why a due resume isn't getting a wake: the wait is lost until the owner is back.
         if let due, settings.enabled, settings.autoResumeLimit, !fullyAwake, !allowed, limitWakeSkipNoted != due {
             limitWakeSkipNoted = due
-            let why = lidShut ? "the lid is shut" : paused ? "Claude is paused for the battery"
+            let why = lidShut ? "the lid is shut" : paused ? "the agents are paused for the battery"
                 : "the battery is at its limit or the Mac is too hot"
             logLine("usage limit: the reset passed while the Mac slept, and it isn't being woken for it (\(why))")
         }

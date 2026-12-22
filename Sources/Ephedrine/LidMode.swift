@@ -402,7 +402,7 @@ extension AppController {
             releaseCheckInWake()
             switch why {
             case .windowOver:
-                logLine("Remote Control check-in over: " + (claudeBusy ? "Claude is working, so the Mac stays awake" : "nothing came in"))
+                logLine("Remote Control check-in over: " + (claudeBusy ? "an agent is working, so the Mac stays awake" : "nothing came in"))
                 // The window became a Claude-driven hold: the Docker rule the hold's start left alone runs now.
                 if claudeBusy && lidHoldActive && settings.lidDockerRule && !awayMode && !dockerPaused {
                     pauseDockerIfIdle(generation: lidHoldGeneration)
@@ -811,7 +811,7 @@ extension AppController {
         guard lidActive else { return nil }
         if !fm.fileExists(atPath: lidMarkerPath) { return "Sleep is disabled (pmset disablesleep, not by Ephedrine)" }
         if lidState.session != nil || (chargerHolding && settings.chargerLid) { return "The lid can be shut" }
-        return "Lid can be closed while Claude works"
+        return "Lid can be closed while agents work"
     }
 
     // MARK: actions
@@ -836,7 +836,7 @@ extension AppController {
                 self.lowPowerCheckFailures = 0
                 let login = SMAppService.mainApp.status == .enabled
                 self.lidNotify("Lid-closed mode is ready",
-                    "Close the lid while Claude works and it keeps going."
+                    "Close the lid while agents work and they keep going."
                     + (login ? "" : " Tip: turn on Open at login, so it's always switched back off after a restart."))
                 self.evaluate()
             }

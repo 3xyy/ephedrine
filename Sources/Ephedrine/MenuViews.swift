@@ -261,7 +261,7 @@ final class StatusCardView: NSView {
     }
 }
 
-/// "Keep awake while Claude works": a title and a switch in one menu row. The
+/// "Keep awake while agents work": a title and a switch in one menu row. The
 /// switch is drawn by hand because the menu window is never key, which turns a
 /// real NSSwitch grey even when it's on. The whole row is the click target.
 final class SwitchRowView: NSView {

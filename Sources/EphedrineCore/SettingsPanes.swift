@@ -26,10 +26,10 @@ public struct SettingsAttention: Equatable {
 public enum SettingsBanners {
     public static func general(enabled: Bool) -> (headline: String, sentence: String) {
         enabled
-            ? ("Keeping the Mac awake while Claude works",
-               "Once Claude is done it sleeps the way you set under Sleep. Stay awake, I'm leaving and lid sessions work either way.")
+            ? ("Keeping the Mac awake while agents work",
+               "Once they're done it sleeps the way you set under Sleep. Stay awake, I'm leaving and lid sessions work either way.")
             : ("Off, macOS sleeps as usual",
-               "Ephedrine won't keep the Mac awake for Claude. Stay awake, I'm leaving and lid sessions still work.")
+               "Ephedrine won't keep the Mac awake for agents. Stay awake, I'm leaving and lid sessions still work.")
     }
 
     public static func sounds(on: Bool, quietHours: Bool = false) -> (headline: String, sentence: String) {
@@ -41,7 +41,7 @@ public enum SettingsBanners {
                "Ephedrine makes no sound. Its notifications still show.")
     }
 
-    /// What happens once Claude finishes. `waitSeconds` is the wait in use
+    /// What happens once the agents finish. `waitSeconds` is the wait in use
     /// (the display-off time when it follows that). `enabled` is the master
     /// switch: off, nothing here sleeps the Mac.
     public static func sleep(enabled: Bool, finishMode: FinishMode, waitSeconds: Int, powerMode: PowerMode,
@@ -53,7 +53,7 @@ public enum SettingsBanners {
         }
         if !enabled {
             return ("Off, macOS sleeps as usual",
-                    "“Keep awake while Claude is working” is off under General, so Ephedrine doesn't sleep the Mac after Claude finishes.")
+                    "“Keep awake while agents work” is off under General, so Ephedrine doesn't sleep the Mac after they finish.")
         }
         let wait = waitText(waitSeconds)
         let power: String
@@ -64,14 +64,14 @@ public enum SettingsBanners {
         }
         switch finishMode {
         case .sleepIfIdle:
-            return ("After Claude finishes, the Mac sleeps once you're away",
+            return ("After the agents finish, the Mac sleeps once you're away",
                     "It waits until the keyboard and mouse have been idle for \(wait)." + power)
         case .alwaysSleep:
-            return ("After Claude finishes, the Mac sleeps even if you're using it",
-                    "It sleeps \(wait) after Claude is done, even while you're typing." + power)
+            return ("After the agents finish, the Mac sleeps even if you're using it",
+                    "It sleeps \(wait) after they're done, even while you're typing." + power)
         case .stayNormal:
-            return ("After Claude finishes, macOS handles sleep",
-                    "Ephedrine only keeps the Mac awake while Claude works.")
+            return ("After the agents finish, macOS handles sleep",
+                    "Ephedrine only keeps the Mac awake while agents work.")
         }
     }
 
@@ -84,17 +84,17 @@ public enum SettingsBanners {
         -> (headline: String, sentence: String, action: LidAction?) {
         if !setupOK {
             return ("Lid-closed mode isn't set up",
-                    "A MacBook sleeps the moment its lid closes, even while Claude is working. Setup lets Ephedrine keep it awake with the lid shut. It asks for your password once.",
+                    "A MacBook sleeps the moment its lid closes, even while an agent is working. Setup lets Ephedrine keep it awake with the lid shut. It asks for your password once.",
                     .setUp)
         }
         let sleeps = ", so closing the lid mid-task lets the Mac sleep."
         let works: String
         if whileClaude && keepAwakeOn && claudeCanHoldLid {
-            works = "Close the lid while Claude works and it keeps going, then the Mac sleeps a minute after it finishes."
+            works = "Close the lid while agents work and they keep going, then the Mac sleeps a minute after they finish."
         } else if !whileClaude {
-            works = "Lid sessions you start work. “While Claude is working” is off" + sleeps
+            works = "Lid sessions you start work. “While agents work” is off" + sleeps
         } else if !keepAwakeOn {
-            works = "Lid sessions you start work. “Keep awake while Claude is working” is off under General" + sleeps
+            works = "Lid sessions you start work. “Keep awake while agents work” is off under General" + sleeps
         } else {
             works = "The battery or heat limit applies right now" + sleeps
         }
@@ -132,9 +132,9 @@ public enum SettingsBanners {
 
     /// The Away pane's banner.
     public static func away(isAway: Bool) -> (headline: String, sentence: String) {
-        let tail = "Claude keeps working, then the Mac sleeps a minute after it's done. Move the mouse, type or open the lid to come back."
+        let tail = "The agents keep working, then the Mac sleeps a minute after they're done. Move the mouse, type or open the lid to come back."
         return ("I'm leaving pauses your apps and turns the screen off",
-                isAway ? "You're away now. " + tail : "Other apps get paused, so Claude has the Mac to itself. " + tail)
+                isAway ? "You're away now. " + tail : "Other apps get paused, so the agents have the Mac to themselves. " + tail)
     }
 
     /// The About pane's banner. `latest` is the newer version, when there is one.

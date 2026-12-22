@@ -157,19 +157,19 @@ public func dockerIdle(psOutput: String) -> Bool {
     psOutput.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
 }
 
-/// Why Docker must keep running for Claude Code, or nil: Claude Code runs
+/// Why Docker must keep running for an agent, or nil: one runs
 /// under one of Docker's processes (`dockerPIDs`), or one of them runs under
-/// Claude Code (the docker CLI lives in Docker.app, so a `docker build`
-/// Claude started shows up as Docker's, while `ps -q` lists no container).
+/// one (the docker CLI lives in Docker.app, so a `docker build`
+/// it started shows up as Docker's, while `ps -q` lists no container).
 public func claudeUsesDocker(dockerPIDs: [Int32], procs: [ProcEntry], claudePIDs: Set<Int32>) -> String? {
-    if descendants(of: dockerPIDs, in: procs).contains(where: { claudePIDs.contains($0.pid) }) { return "Claude Code runs under it" }
+    if descendants(of: dockerPIDs, in: procs).contains(where: { claudePIDs.contains($0.pid) }) { return "a coding agent runs under it" }
     var parent: [Int32: Int32] = [:]
     for p in procs { parent[p.pid] = p.ppid }
     for pid in dockerPIDs {
         var seen: Set<Int32> = [pid]
         var up = parent[pid]
         while let p = up, p > 1, seen.insert(p).inserted {
-            if claudePIDs.contains(p) { return "Claude Code is running docker" }
+            if claudePIDs.contains(p) { return "a coding agent is running docker" }
             up = parent[p]
         }
     }

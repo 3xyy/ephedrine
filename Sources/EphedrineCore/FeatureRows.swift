@@ -101,7 +101,7 @@ public enum FeatureRows {
         if s.foreignNoSleep { add(.lid, "Lid", "Stays awake when shut (set outside Ephedrine)", .warn) }
         else if !s.lidSetup { add(.lid, "Lid", "Sleeps when shut", .dim) }
         else if s.lidClosed { add(.lid, "Lid", "Shut, on an external display", .normal) }
-        else if s.lidHolding { add(.lid, "Lid", s.claudeWorking ? "Shut it, Claude keeps going" : "Shut it, stays awake", .active) }
+        else if s.lidHolding { add(.lid, "Lid", s.claudeWorking ? "Shut it, agents keep going" : "Shut it, stays awake", .active) }
         else { add(.lid, "Lid", "Sleeps if you shut it now", .normal) }
 
         if s.lidSetup {
@@ -170,9 +170,9 @@ public enum FeatureRows {
     }
 
     public static func hint(_ s: FeatureSnapshot) -> String? {
-        if !s.lidSetup && s.keepAwakeOn { return "Set up lid-closed mode in Settings to keep Claude going with the lid shut." }
-        // Only when it's true: keep-awake and "While Claude is working" on, no battery or heat stop.
-        if !s.lidHolding && !s.claudeWorking && s.claudeCanHoldLid { return "Start Claude Code and the lid can be shut without the Mac sleeping." }
+        if !s.lidSetup && s.keepAwakeOn { return "Set up lid-closed mode in Settings to keep agents going with the lid shut." }
+        // Only when it's true: keep-awake and "While agents work" on, no battery or heat stop.
+        if !s.lidHolding && !s.claudeWorking && s.claudeCanHoldLid { return "Start an agent and the lid can be shut without the Mac sleeping." }
         return nil
     }
 }

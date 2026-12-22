@@ -185,23 +185,29 @@ private func claude(_ pid: Int, _ sid: String, _ more: String = "") -> ClaudePro
     let me = claude(46462, bg, #","kind":"bg","jobId":"3f9c27d1""#), host = claude(91440, "5b0e84a2", #","parkedJobId":"3f9c27d1""#)
     let other = claude(74241, "7d15c90e", #","parkedJobId":"e24b6f38""#)
     var place = parsePlace("pid=46462\n")
-    #expect(sessionWindow(bg, place, [other, me, host], attached: []) == .shownBy(91440))
-    #expect(sessionWindow(bg, place, [other, me], attached: []) == .hidden(job: "3f9c27d1"))
+    #expect(sessionWindow(bg, place, [other, me, host], running: { [] }) == .shownBy(91440))
+    #expect(sessionWindow(bg, place, [other, me], running: { [] }) == .hidden(job: "3f9c27d1"))
     // `claude attach` in a terminal, by its short id or the whole one; attached beats the window it was sent off from.
-    let seen: [(pid: Int32, argv: [String])] = [(5, ["claude", "attach"]), (6, ["claude", "attach", "e24b6f38"]), (7, ["claude", "attach", "3f9c27d1"])]
-    #expect(sessionWindow(bg, place, [me, host], attached: seen) == .shownBy(7))
-    #expect(sessionWindow(bg, place, [me], attached: [(8, ["claude", "attach", bg])]) == .shownBy(8))
+    let seen: [(pid: Int32, argv: [String])] = [(5, ["claude", "attach"]), (4, ["tmux", "attach", "3f9c27d1"]), (6, ["claude", "attach", "e24b6f38"]), (7, ["claude", "attach", "3f9c27d1"])]
+    #expect(sessionWindow(bg, place, [me, host], running: { seen }) == .shownBy(7))
+    #expect(sessionWindow(bg, place, [me], running: { [(8, ["claude", "attach", bg])] }) == .shownBy(8))
+    // By a part of its name, and Claude run by node.
+    let named = claude(46462, bg, #","kind":"bg","jobId":"3f9c27d1","name":"Coffee site redesign""#)
+    let byName: [(pid: Int32, argv: [String])] = [(5, ["claude", "attach", "videos"]), (9, ["node", "/x/claude-code/cli.js", "attach", "coffee SITE"])]
+    #expect(sessionWindow(bg, place, [named], running: { byName }) == .shownBy(9))
+    #expect(sessionWindow(bg, place, [named], running: { [(5, ["claude", "attach", ""])] }) == .hidden(job: "3f9c27d1"))
+    #expect(sessionWindow(bg, place, [me], running: { byName }) == .hidden(job: "3f9c27d1"))
     // The hook's own note is enough, whatever Claude's files say or don't.
     place.background = true
-    #expect(sessionWindow(bg, place, [], attached: []) == .hidden(job: "3f9c27d1"))
-    #expect(sessionWindow("odd name", place, [], attached: []) == .hidden(job: nil))
+    #expect(sessionWindow(bg, place, [], running: { [] }) == .hidden(job: "3f9c27d1"))
+    #expect(sessionWindow("odd name", place, [], running: { [] }) == .hidden(job: nil))
 }
 
 @Test func aSessionInAWindowIsItsOwnPlace() {
     let place = parsePlace("pid=741\ntty=/dev/ttys009\n")
-    #expect(sessionWindow("a", place, [], attached: []) == .own)
+    #expect(sessionWindow("a", place, [], running: { [] }) == .own)
     // A window that shows a background session now is still where its own session is.
-    #expect(sessionWindow("5b0e84a2", parsePlace("pid=91440\n"), [claude(91440, "5b0e84a2", #","parkedJobId":"3f9c27d1""#)], attached: []) == .own)
+    #expect(sessionWindow("5b0e84a2", parsePlace("pid=91440\n"), [claude(91440, "5b0e84a2", #","parkedJobId":"3f9c27d1""#)], running: { [] }) == .own)
     #expect(parsePlace("background=1\n").background); #expect(!parsePlace("background=0\n").background)
 }
 
@@ -230,4 +236,10 @@ private func claude(_ pid: Int, _ sid: String, _ more: String = "") -> ClaudePro
     #expect(at.window == w); #expect(at.workspace == ws)
     #expect(cmuxWhere(tree(w, ws), surface: "4E8A1C35-2B3C-4D5E-8F6A-7B8C9D0E1F23") == nil)
     #expect(cmuxWhere(tree("--all", ws), surface: s) == nil); #expect(cmuxWhere("no", surface: s) == nil)
+}
+
+@Test func anEditorOpenedFromACmuxPaneIsntInIt() {
+    let p = parsePlace("cmux=4E8A1C35-2B3C-4D5E-8F6A-7B8C9D0E1F22\n"), cmux = "com.cmuxterm.app"
+    #expect(cmuxPane(p, host: cmux, cmux: cmux) == p.cmuxSurface); #expect(cmuxPane(p, host: nil, cmux: cmux) == p.cmuxSurface)
+    #expect(cmuxPane(p, host: "com.microsoft.VSCode", cmux: cmux) == nil); #expect(cmuxPane(parsePlace("pid=5\n"), host: cmux, cmux: cmux) == nil)
 }

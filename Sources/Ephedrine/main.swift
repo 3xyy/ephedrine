@@ -1027,7 +1027,7 @@ final class AppController: NSObject, NSApplicationDelegate, NSMenuDelegate, UNUs
         awaySleep = AwaySleep()
         lastAwayCheck = Date()
         logLine("away mode ON: paused \(pausedAppCount) apps\(pausedList), turned the screen off")
-        awayNotify("Away mode on", "Paused \(pausedAppCount) apps and turned the screen off. The Mac sleeps once Claude is done. Move the mouse or press a key when you're back.")
+        awayNotify("Away mode on", "Paused \(pausedAppCount) apps and turned the screen off. The Mac sleeps once the agents are done. Move the mouse or press a key when you're back.")
         evaluate()
     }
 
@@ -1115,13 +1115,13 @@ final class AppController: NSObject, NSApplicationDelegate, NSMenuDelegate, UNUs
         }
         let procs = processSnapshot()
         if procs.isEmpty { logLine("couldn't read the process list, paused nothing"); return }
-        // Claude Code under an app no list names (Rio, Wave, Emacs…) keeps that app running.
+        // An agent under an app no list names (Rio, Wave, Emacs…) keeps that app running.
         let ps = runTool("/bin/ps", ["-axo", "pid=,args="])
-        if ps.isEmpty { logLine("couldn't run ps, so an app Claude Code runs under may get paused") }
+        if ps.isEmpty { logLine("couldn't run ps, so an app a coding agent runs under may get paused") }
         let plan = pausePlan(apps: apps, procs: procs, keepRunning: Self.awayKeepRunning.union(settings.awayKeepRunning),
                              alwaysPause: Set(settings.alwaysPause), selfPID: getpid(),
                              claudePIDs: claudePids(psLines: ps.split(separator: "\n").map(String.init)))
-        for name in plan.keptForClaude { logLine("kept \(name) running: Claude Code runs under it") }
+        for name in plan.keptForClaude { logLine("kept \(name) running: a coding agent runs under it") }
         let stopped = Set(stopRecorded(plan.processes.map { PausedProcess(pid: $0.pid, start: $0.start) }).map(\.pid))
         pausedNames = plan.apps.filter { stopped.contains($0.pid) }.map(\.displayName)
     }
@@ -1278,11 +1278,11 @@ final class AppController: NSObject, NSApplicationDelegate, NSMenuDelegate, UNUs
             claudeBusy: claudeBusy, now: Date(), uptime: ProcessInfo.processInfo.systemUptime))
         switch ev {
         case .warnHere?:
-            logLine("battery at \(pct) with you at the Mac: Claude keeps working, and is paused once you step away")
-            batteryNotify("Battery at \(pct)", "Claude keeps working while you're here. When you step away, Ephedrine pauses it and puts the Mac to sleep, so the rest of the battery is there when you're back.")
+            logLine("battery at \(pct) with you at the Mac: the agents keep working, and are paused once you step away")
+            batteryNotify("Battery at \(pct)", "The agents keep working while you're here. When you step away, Ephedrine pauses them and puts the Mac to sleep, so the rest of the battery is there when you're back.")
         case .headsUp?:
-            logLine("battery at \(pct) and you're away: pausing Claude and sleeping in \(Int(BatteryPause.headsUpDelay))s unless you're back")
-            batteryNotify("Pausing Claude to save battery", "Battery at \(pct). Claude pauses and the Mac sleeps in \(Int(BatteryPause.headsUpDelay)) seconds. Move the mouse or press a key to keep going.", id: "ka_batterypause")
+            logLine("battery at \(pct) and you're away: pausing the agents and sleeping in \(Int(BatteryPause.headsUpDelay))s unless you're back")
+            batteryNotify("Pausing the agents to save battery", "Battery at \(pct). They pause and the Mac sleeps in \(Int(BatteryPause.headsUpDelay)) seconds. Move the mouse or press a key to keep going.", id: "ka_batterypause")
         case .cancelled?:
             logLine("battery pause cancelled: you're back")
             UNUserNotificationCenter.current().removeDeliveredNotifications(withIdentifiers: ["ka_batterypause"])
@@ -1305,7 +1305,7 @@ final class AppController: NSObject, NSApplicationDelegate, NSMenuDelegate, UNUs
     func pauseClaude(_ pct: String) {
         guard claudePausedProcesses.isEmpty else { return }
         let procs = processSnapshot()
-        if procs.isEmpty { logLine("battery at \(pct): couldn't read the process list, so Claude wasn't paused"); return }
+        if procs.isEmpty { logLine("battery at \(pct): couldn't read the process list, so no agent was paused"); return }
         func lines(_ field: String) -> [Int32: String] {
             var out: [Int32: String] = [:]
             for line in runTool("/bin/ps", ["-axww", "-o", "pid=,\(field)="]).split(separator: "\n") {
@@ -1333,7 +1333,7 @@ final class AppController: NSObject, NSApplicationDelegate, NSMenuDelegate, UNUs
         let entries = claudePausedProcesses
         guard !entries.isEmpty else { return }
         let procs = processSnapshot()
-        if procs.isEmpty { logLine("couldn't read the process list, resuming every paused Claude pid") }
+        if procs.isEmpty { logLine("couldn't read the process list, resuming every paused agent process") }
         let live = toResume(entries, in: procs)
         for p in live { kill(p.pid, SIGCONT) }
         pausedProcesses.removeAll { entries.contains($0) }
@@ -1353,7 +1353,7 @@ final class AppController: NSObject, NSApplicationDelegate, NSMenuDelegate, UNUs
         let c = UNMutableNotificationContent()
         c.title = "Stay awake is over"
         c.body = chargerHolding ? "The Mac still stays awake until you unplug it."
-            : "Ephedrine is back to keeping the Mac awake only while Claude works."
+            : "Ephedrine is back to keeping the Mac awake only while agents work."
         UNUserNotificationCenter.current().add(UNNotificationRequest(identifier: "ka_stay_over", content: c, trigger: nil))
     }
 
@@ -1540,7 +1540,7 @@ final class AppController: NSObject, NSApplicationDelegate, NSMenuDelegate, UNUs
     /// What happens next, for the menu and the Now pane (nil when the status line says it all).
     func nextText() -> String? {
         if batteryStop.stopped || heatStop.stopped { return nil }
-        if awayMode { return awayNeededCached ? "Sleeps a minute after Claude is done" : "Sleeping within a minute" }
+        if awayMode { return awayNeededCached ? "Sleeps a minute after the agents are done" : "Sleeping within a minute" }
         if manualKeepAwake || keepAwakeUntil != nil { return nil }
         if chargerHolding { return settings.enabled && wasBlocked ? "Then stays awake until you unplug it" : "Back to normal when you unplug it" }
         if !settings.enabled || !wasBlocked { return nil }
@@ -1671,10 +1671,10 @@ final class AppController: NSObject, NSApplicationDelegate, NSMenuDelegate, UNUs
         addStatusAndUsage(to: menu)
         menu.addItem(.separator())
         menu.addItem(awayMode ? item("I'm back, restore my apps", #selector(backChosen), symbol: "arrow.uturn.backward")
-                              : item("I'm leaving", #selector(leavingChosen), tip: "Pause apps, screen off, sleep when Claude's done", symbol: "figure.walk"))
+                              : item("I'm leaving", #selector(leavingChosen), tip: "Pause apps, screen off, sleep when the agents are done", symbol: "figure.walk"))
         menu.addItem(stayAwakeMenuItem())
         menu.addItem(.separator())
-        let sw = SwitchRowView(title: "Keep awake while Claude works", isOn: settings.enabled,
+        let sw = SwitchRowView(title: "Keep awake while agents work", isOn: settings.enabled,
                                toolTip: settings.enabled ? nil : "Off, so macOS sleeps as usual") { [weak self] on in self?.settings.enabled = on }
         let swItem = NSMenuItem()
         swItem.view = sw
@@ -1857,8 +1857,8 @@ final class AppController: NSObject, NSApplicationDelegate, NSMenuDelegate, UNUs
             }
         case .keepAwake:
             toggleEnabled()
-            shortcutNotify(settings.enabled ? "Keeping awake for Claude" : "Not keeping awake for Claude",
-                           settings.enabled ? "The Mac stays awake while Claude works." : "macOS sleeps as usual. Stay awake and I'm leaving still work.")
+            shortcutNotify(settings.enabled ? "Keeping awake for agents" : "Not keeping awake for agents",
+                           settings.enabled ? "The Mac stays awake while agents work." : "macOS sleeps as usual. Stay awake and I'm leaving still work.")
         case .settings:
             openSettings()
         }

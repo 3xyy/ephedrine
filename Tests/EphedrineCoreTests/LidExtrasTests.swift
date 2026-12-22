@@ -77,13 +77,13 @@ private let dockerTree = [ProcEntry(pid: 1, ppid: 0, start: 0), ProcEntry(pid: 2
     #expect(claudeUsesDocker(dockerPIDs: [200, 201], procs: dockerTree, claudePIDs: [300]) == nil)
     // Claude Code running a docker command: the CLI lives in Docker.app, Claude is above it.
     let cli = dockerTree + [ProcEntry(pid: 301, ppid: 300, start: 5)]
-    #expect(claudeUsesDocker(dockerPIDs: [200, 201, 301], procs: cli, claudePIDs: [300]) == "Claude Code is running docker")
+    #expect(claudeUsesDocker(dockerPIDs: [200, 201, 301], procs: cli, claudePIDs: [300]) == "a coding agent is running docker")
     // Through a shell: Claude Code → sh -c → docker.
     let viaShell = dockerTree + [ProcEntry(pid: 303, ppid: 300, start: 5), ProcEntry(pid: 304, ppid: 303, start: 6)]
-    #expect(claudeUsesDocker(dockerPIDs: [200, 201, 304], procs: viaShell, claudePIDs: [300]) == "Claude Code is running docker")
+    #expect(claudeUsesDocker(dockerPIDs: [200, 201, 304], procs: viaShell, claudePIDs: [300]) == "a coding agent is running docker")
     // Claude Code started inside a container shell Docker spawned: Claude is below it.
     let under = dockerTree + [ProcEntry(pid: 302, ppid: 201, start: 6)]
-    #expect(claudeUsesDocker(dockerPIDs: [200, 201], procs: under, claudePIDs: [302]) == "Claude Code runs under it")
+    #expect(claudeUsesDocker(dockerPIDs: [200, 201], procs: under, claudePIDs: [302]) == "a coding agent runs under it")
     // A parent loop in a garbled table doesn't hang.
     let loop = [ProcEntry(pid: 200, ppid: 201, start: 1), ProcEntry(pid: 201, ppid: 200, start: 2)]
     #expect(claudeUsesDocker(dockerPIDs: [200, 201], procs: loop, claudePIDs: [300]) == nil)

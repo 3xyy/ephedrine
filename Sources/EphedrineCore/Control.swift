@@ -14,7 +14,7 @@ public enum ControlCommand: Equatable, Sendable {
     case addStayAwake(minutes: Int)
     case stayAwakeOff
     case away(ControlSwitch)
-    case keepAwake(ControlSwitch)   // "Keep awake while Claude is working" (settings.enabled)
+    case keepAwake(ControlSwitch)   // "Keep awake while agents work" (settings.enabled)
     case openSettings
 
     /// For the log.
@@ -25,7 +25,7 @@ public enum ControlCommand: Equatable, Sendable {
         case .addStayAwake(let m): return "add \(m) min"
         case .stayAwakeOff: return "turn stay awake off"
         case .away(let s): return "I'm leaving \(s.rawValue)"
-        case .keepAwake(let s): return "keep awake while Claude works \(s.rawValue)"
+        case .keepAwake(let s): return "keep awake while agents work \(s.rawValue)"
         case .openSettings: return "open Settings"
         }
     }
@@ -143,7 +143,7 @@ public struct ControlStatus: Codable, Equatable, Sendable {
     public var format = 1
     public var version: String        // Ephedrine's version
     public var pid: Int32             // a reader treats a dead pid as "not running"
-    public var enabled: Bool          // keep awake while Claude works
+    public var enabled: Bool          // keep awake while agents work
     public var keepingAwake: Bool
     public var headline: String       // the menu card's first line
     public var detail: String?

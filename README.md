@@ -4,7 +4,7 @@
 
 <h1 align="center">Ephedrine</h1>
 
-<p align="center">A menu bar app that keeps your Mac awake while Claude Code is working, then lets it sleep once Claude is done and you've walked away.</p>
+<p align="center">A menu bar app that keeps your Mac awake while Claude Code, Codex, OpenCode and other coding agents work, then lets it sleep once they're done and you've walked away.</p>
 
 <p align="center">
 <a href="https://github.com/3xyy/ephedrine/actions/workflows/ci.yml"><img src="https://github.com/3xyy/ephedrine/actions/workflows/ci.yml/badge.svg" alt="CI"></a>
@@ -38,7 +38,7 @@ I wanted to start a long Claude Code task, close the lid, and come back to finis
 
 ## Features
 
-### Keep awake while Claude works
+### Keep awake while agents work
 
 - Keeps the Mac awake while any Claude Code session is busy, subagents and long tool calls included.
 - Also Codex and OpenCode. Codex has hooks like Claude Code's, so the same setup covers the Codex CLI, the Codex app and T3 Code. OpenCode gets a small plugin. Claude Code inside the Claude desktop app or T3 Code uses Claude Code's own hooks.
@@ -51,7 +51,7 @@ I wanted to start a long Claude Code task, close the lid, and come back to finis
 
 ### Lid closed
 
-Optional. Close the lid and Claude keeps going. A minute after it finishes, the Mac sleeps.
+Optional. Close the lid and your agents keep going. A minute after they finish, the Mac sleeps.
 
 - The screen locks as the lid closes, and other apps can be paused until you open it.
 - It sleeps anyway if the battery runs low, the Mac gets too hot, or the lid has been shut longer than you allow.
@@ -61,7 +61,7 @@ Optional. Close the lid and Claude keeps going. A minute after it finishes, the 
 
 ### I'm leaving
 
-"I'm leaving" (in the menu bar menu) pauses other apps and turns the screen off while Claude works, then sleeps the Mac a minute after Claude is done. Move the mouse or open the lid and everything comes back. See [Pausing apps](#pausing-apps).
+"I'm leaving" (in the menu bar menu) pauses other apps and turns the screen off while your agents work, then sleeps the Mac a minute after they're done. Move the mouse or open the lid and everything comes back. See [Pausing apps](#pausing-apps).
 
 ### Terminal and cmux helpers
 
@@ -92,7 +92,7 @@ The numbers can also sit next to the menu bar icon: the session, the week, or bo
 
 - On battery, Ephedrine stops keeping the Mac awake for anything at 80, 50, 30, 20 or 10% (you pick, or only on the charger) until you plug in, so it never runs the battery flat.
 - Background reasons (usage-limit waits with the lid open, the "also keep awake while" list) get an hour at most on battery.
-- At that limit, once you're away (the lid shut, "I'm leaving", or the screen gone to sleep by itself while Claude works, after a 10-second heads-up; a video or a call keeps the screen on, so they never count), it pauses Claude Code and puts the Mac to sleep, since Claude keeps the Mac awake by itself. Claude picks up where it was when you plug in or come back. While you're at the Mac you only get a notification. You can turn this off in Settings.
+- At that limit, once you're away (the lid shut, "I'm leaving", or the screen gone to sleep by itself while they work, after a 10-second heads-up; a video or a call keeps the screen on, so they never count), it pauses your agents and puts the Mac to sleep, since Claude Code keeps the Mac awake by itself. They pick up where they were when you plug in or come back. While you're at the Mac you only get a notification. You can turn this off in Settings.
 - With the lid shut, it also reacts to low battery and heat. See [With the lid shut](#with-the-lid-shut).
 
 ### The menu
@@ -103,7 +103,7 @@ The icon is a coffee cup with Claude's spark as the steam. In Settings you can h
 
 ### Keyboard shortcuts
 
-Shortcuts work from any app. ⌃⌥⌘E opens the menu and ⌃⌥⌘L is "I'm leaving" (press it again for "I'm back"). You can also give a shortcut to Stay awake (until you turn it off, or off again), to turning keep-awake for Claude on or off, to going to the agent that needs you, and to Settings. Change or clear any of them in Settings, Shortcuts. A shortcut needs two of ⌃ ⌥ ⌘ (or an F key on its own) so it never takes a key other apps use, and if another app already has one, Settings says so. No extra permission is needed.
+Shortcuts work from any app. ⌃⌥⌘E opens the menu and ⌃⌥⌘L is "I'm leaving" (press it again for "I'm back"). You can also give a shortcut to Stay awake (until you turn it off, or off again), to turning keep-awake for agents on or off, to going to the agent that needs you, and to Settings. Change or clear any of them in Settings, Shortcuts. A shortcut needs two of ⌃ ⌥ ⌘ (or an F key on its own) so it never takes a key other apps use, and if another app already has one, Settings says so. No extra permission is needed.
 
 ### Sounds
 
@@ -144,7 +144,7 @@ Open the menu from the menu bar icon or with ⌃⌥⌘E. Open Settings with ⌘,
 |---|---|
 | Now | What's keeping the Mac awake and what happens next, "I'm leaving", Stay awake, and clearing a stuck "working" state after Ctrl-C |
 | General | The on/off switch, extra things to stay awake for (a running Terminal command, `top` or `tail -f`, SSH, downloads, Claude busy in Terminal), Open at login, the App Nap switch, and the menu bar icon: its colors (match the menu bar, an orange spark, or colored by state) and whether your usage limits show beside it |
-| Sleep | What happens when Claude finishes (sleep once you're away, always sleep, or nothing), how long to wait, battery or adapter only, staying awake while plugged in, the battery limit for everything (down to 80, 50, 30, 20 or 10%, or only on the charger), and the level where Low Power Mode comes on |
+| Sleep | What happens when your agents finish (sleep once you're away, always sleep, or nothing), how long to wait, battery or adapter only, staying awake while plugged in, the battery limit for everything (down to 80, 50, 30, 20 or 10%, or only on the charger), and the level where Low Power Mode comes on |
 | Lid closed | Lid-closed mode, Remote Control check-ins, the screen lock, pausing apps, mute, keyboard light, Docker, Low Power Mode, the browser warning, the iPhone hotspot, and when to sleep anyway: heat, and how long the lid can stay shut |
 | Agents | Retry after API errors, continue after a usage limit resets, continue after a network outage (tmux), cmux, usage alerts |
 | Away | Apps "I'm leaving" never pauses, and apps it always pauses. Terminals, code editors, browsers, Xcode, Simulator, call apps and password managers are already on the first list |
@@ -157,9 +157,9 @@ The heat setting uses macOS's thermal pressure level (Warm, Hot, Very hot) becau
 
 ## How it works
 
-### Knowing Claude is working
+### Knowing an agent is working
 
-Claude Code runs a small hook script when you send a prompt, around every tool call, when a subagent starts and ends, and when it stops. The script keeps a marker file per session in `~/.claude/ephedrine/sessions` holding an expiry time, and the app checks every 3 seconds. A tool call or a subagent gets a two hour lease so a long build or agent can't time out halfway; the next hook shortens it again. A background agent stays counted after the main turn ends, until it finishes. Esc and Ctrl-C end a session's turn at once with Claude Code 2.1.335 or later; an older one fires no hook for them, so a cancelled prompt just expires (or use "Claude is done" in Settings).
+Claude Code runs a small hook script when you send a prompt, around every tool call, when a subagent starts and ends, and when it stops. The script keeps a marker file per session in `~/.claude/ephedrine/sessions` holding an expiry time, and the app checks every 3 seconds. A tool call or a subagent gets a two hour lease so a long build or agent can't time out halfway; the next hook shortens it again. A background agent stays counted after the main turn ends, until it finishes. Esc and Ctrl-C end a session's turn at once with Claude Code 2.1.335 or later; an older one fires no hook for them, so a cancelled prompt just expires (or press "Stop waiting" in Settings, Now).
 
 A session waiting for you gets a `~wait` marker from Claude Code's notification hook, Codex's permission hook or OpenCode's events, and any later hook of that session clears it. Approving a command fires no hook until the command is done, so once you've typed in a terminal, an editor or an agent's own app, a permission no longer shows as waiting, and any touch of the Mac keeps the session counted as working: a build you just approved is never mistaken for one that wasn't.
 
@@ -222,7 +222,7 @@ Ephedrine answers `ephedrine://` links, so Raycast, Shortcuts, a script or `open
 | `ephedrine://stay-awake/add?minutes=30` | Add 30 minutes, or start a timer if none is running |
 | `ephedrine://stay-awake/off` | Turn Stay awake off |
 | `ephedrine://away/on`, `/off`, `/toggle` | I'm leaving, I'm back |
-| `ephedrine://keep-awake/on`, `/off`, `/toggle` | The main "keep awake while Claude works" switch |
+| `ephedrine://keep-awake/on`, `/off`, `/toggle` | The main "keep awake while agents work" switch |
 | `ephedrine://settings` | Open Settings |
 
 For example `open "ephedrine://stay-awake?minutes=60"`. Anything else is refused and logged. A browser asks before it opens one of these, and none of them can change a setting other than the main switch or run anything. When a link turns the main switch off you get a notification with a button to turn it back on.
@@ -243,7 +243,7 @@ While it runs, Ephedrine keeps `~/.claude/ephedrine/status.json` (readable only 
 <details>
 <summary>With the lid shut (Low Power Mode, sound, keyboard light, Docker, browsers)</summary>
 
-These happen while lid-closed mode keeps the Mac awake with the lid shut and no external display, whether for Claude, for Stay awake or because it's plugged in, and are undone when you open the lid or Ephedrine quits. A Remote Control check-in counts too: for its 2-minute window apps are paused and the sound is muted, if you have those on, and Low Power Mode and the Docker pause only start if the check-in turns into work. If the app crashes, a watchdog undoes what a shell can, and the next launch finishes the rest.
+These happen while lid-closed mode keeps the Mac awake with the lid shut and no external display, whether for an agent, for Stay awake or because it's plugged in, and are undone when you open the lid or Ephedrine quits. A Remote Control check-in counts too: for its 2-minute window apps are paused and the sound is muted, if you have those on, and Low Power Mode and the Docker pause only start if the check-in turns into work. If the app crashes, a watchdog undoes what a shell can, and the next launch finishes the rest.
 
 - Low Power Mode comes on to save battery. It also comes on when the battery drops below the level you pick (50, 40 or 30%, or never), and when the Mac gets hot. Once the heat or low battery has passed, it stays on for up to 5 more minutes while Ephedrine is still keeping the Mac awake, so it doesn't flip on and off. While you're on battery under that level it leaves Low Power Mode on, even after it stops keeping the Mac awake or quits, and turns it off once you plug in. It only turns off a Low Power Mode Ephedrine turned on, never one you set yourself. At critical heat Ephedrine stops keeping the Mac awake at all and says so in a notification, until it cools down. This needs the lid setup re-run once, as described under [Lid mode and the sudo rule](#lid-mode-and-the-sudo-rule).
 - The sound is muted and comes back when you open the lid. If you unmuted it yourself in between, it's left alone.
@@ -284,7 +284,7 @@ If you put your phone's hotspot name and password in the Lid closed pane, Ephedr
 <details>
 <summary>App Nap</summary>
 
-macOS slows down apps it thinks you aren't looking at. If you turn on "Never let App Nap slow down terminals, editors and Claude" in General, Ephedrine sets `NSAppSleepDisabled` for those apps. It writes down each app's old value first and puts it back when you turn the switch off or run `ephedrine uninstall`. Each app notices the next time it opens. It's off by default.
+macOS slows down apps it thinks you aren't looking at. If you turn on "Never let App Nap slow down terminals, editors and agents" in General, Ephedrine sets `NSAppSleepDisabled` for those apps. It writes down each app's old value first and puts it back when you turn the switch off or run `ephedrine uninstall`. Each app notices the next time it opens. It's off by default.
 
 </details>
 

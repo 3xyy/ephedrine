@@ -58,7 +58,7 @@ public struct LidState: Equatable {
 }
 
 public struct LidInputs {
-    public var whileClaude: Bool      // the "While Claude is working" setting (and the master switch)
+    public var whileClaude: Bool      // the "While agents work" setting (and the master switch)
     public var claudeBusy: Bool       // Claude working, retrying, or waiting out a usage limit
     public var lidClosed: Bool
     public var onBattery: Bool
@@ -186,7 +186,7 @@ public func lidGuardActive(_ s: LidState, _ i: LidInputs) -> Bool {
 }
 
 /// Whether Claude working would keep the Mac awake with the lid shut right
-/// now: keep-awake (`enabled`) and "While Claude is working" (`i.whileClaude`)
+/// now: keep-awake (`enabled`) and "While agents work" (`i.whileClaude`)
 /// on, no battery or heat stop latched, and no lid limit in the way, now or
 /// tripped earlier ("Only on the charger" on battery among them).
 public func claudeCanHoldLid(enabled: Bool, batteryStopped: Bool, heatStopped: Bool, _ s: LidState, _ i: LidInputs) -> Bool {

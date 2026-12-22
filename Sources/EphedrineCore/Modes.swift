@@ -19,8 +19,8 @@ public enum FinishMode: String, CaseIterable {
     public var tip: String {
         switch self {
         case .sleepIfIdle: return "Sleeps after you haven't touched the keyboard or mouse for the wait time. Never while you're using it."
-        case .alwaysSleep: return "Sleeps once the wait time has passed since Claude finished, even if you're typing."
-        case .stayNormal:  return "Only keeps the Mac awake while Claude works; macOS handles sleep after that."
+        case .alwaysSleep: return "Sleeps once the wait time has passed since the agents finished, even if you're typing."
+        case .stayNormal:  return "Only keeps the Mac awake while agents work; macOS handles sleep after that."
         }
     }
 }

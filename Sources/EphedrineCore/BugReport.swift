@@ -63,7 +63,7 @@ extension AppSettings {
     var reportable: [(name: String, value: String)] {
         func on(_ b: Bool) -> String { b ? "on" : "off" }
         return [
-            ("keep awake while Claude works", on(enabled)),
+            ("keep awake while agents work", on(enabled)),
             ("when done", finishMode.rawValue),
             ("wait before sleeping", graceUseSystem ? "same as display" : "\(Int(gracePeriod))s"),
             ("auto-sleep on", powerMode.rawValue),
@@ -72,9 +72,9 @@ extension AppSettings {
             ("screen may sleep for background tasks", on(allowDisplaySleep)),
             ("on the charger", "\(on(awakeOnCharger)), screen \(on(chargerScreenOn)), lid \(on(chargerLid))"),
             ("battery limit", batteryFloor >= lidOnlyPluggedIn ? "only on the charger" : "\(batteryFloor)%"),
-            ("pause Claude at the limit", on(batteryPauseClaude)),
+            ("pause agents at the limit", on(batteryPauseClaude)),
             ("Low Power Mode", "below \(lowPowerFloor)%, lid shut \(on(lowPowerOnLidShut))"),
-            ("lid while Claude works", on(lidWhileClaude)),
+            ("lid while agents work", on(lidWhileClaude)),
             ("lid check-ins", on(lidRemoteCheckIn)),
             ("lid shut", "lock \(on(lidLockOnClose)), pause apps \(on(lidPauseApps)), mute \(on(lidMute)), dark keyboard \(on(lidKeyboardOff)), Docker \(on(lidDockerRule))"),
             ("lid limits", "\(lidHeatLimit.rawValue), \(lidClosedCapHours == 0 ? "no cap" : "\(lidClosedCapHours)h")"),

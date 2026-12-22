@@ -234,7 +234,7 @@ final class AwakeAssertions {
         if want {
             let r = IOPMAssertionCreateWithName(type as CFString,
                                                 IOPMAssertionLevel(kIOPMAssertionLevelOn),
-                                                "Ephedrine: Claude Code / activity in progress" as CFString,
+                                                "Ephedrine: an agent or something else is working" as CFString,
                                                 &id)
             current = (r == kIOReturnSuccess)
             if !current { logLine("power assertion failed (\(type)): \(r)") }

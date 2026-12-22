@@ -22,7 +22,7 @@ private func isRow(_ k: FeatureKind, _ text: String, _ tone: RowTone, _ f: (inou
 @Test func lidRow() {
     #expect(isRow(.lid, "Sleeps when shut", .dim) { $0.lidSetup = false; $0.lidClosed = true; $0.lidHolding = true })
     #expect(isRow(.lid, "Shut, on an external display", .normal) { $0.lidClosed = true; $0.lidHolding = true })
-    #expect(isRow(.lid, "Shut it, Claude keeps going", .active) { $0.lidHolding = true; $0.claudeWorking = true })
+    #expect(isRow(.lid, "Shut it, agents keep going", .active) { $0.lidHolding = true; $0.claudeWorking = true })
     #expect(isRow(.lid, "Shut it, stays awake", .active) { $0.lidHolding = true })
     #expect(isRow(.lid, "Sleeps if you shut it now", .normal))
     #expect(row(.lid)?.label == "Lid")
@@ -116,14 +116,14 @@ private func isRow(_ k: FeatureKind, _ text: String, _ tone: RowTone, _ f: (inou
 }
 
 @Test func hints() {
-    #expect(FeatureRows.hint(snap { $0.lidSetup = false }) == "Set up lid-closed mode in Settings to keep Claude going with the lid shut.")
+    #expect(FeatureRows.hint(snap { $0.lidSetup = false }) == "Set up lid-closed mode in Settings to keep agents going with the lid shut.")
     #expect(FeatureRows.hint(snap { $0.lidSetup = false; $0.keepAwakeOn = false; $0.claudeCanHoldLid = false }) == nil)
-    #expect(FeatureRows.hint(snap()) == "Start Claude Code and the lid can be shut without the Mac sleeping.")
+    #expect(FeatureRows.hint(snap()) == "Start an agent and the lid can be shut without the Mac sleeping.")
     #expect(FeatureRows.hint(snap { $0.lidHolding = true }) == nil)
     #expect(FeatureRows.hint(snap { $0.claudeWorking = true }) == nil)
     // Shutting the lid wouldn't keep it awake (keep-awake or While Claude off, a battery or heat stop): no promise.
     #expect(FeatureRows.hint(snap { $0.claudeCanHoldLid = false }) == nil)
-    #expect(FeatureRows.hint(snap { $0.claudeCanHoldLid = false; $0.lidSetup = false }) == "Set up lid-closed mode in Settings to keep Claude going with the lid shut.")
+    #expect(FeatureRows.hint(snap { $0.claudeCanHoldLid = false; $0.lidSetup = false }) == "Set up lid-closed mode in Settings to keep agents going with the lid shut.")
 }
 
 /// The inputs a quiet Mac on the charger gives, open lid, cool.

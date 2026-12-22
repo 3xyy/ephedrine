@@ -130,7 +130,7 @@ extension AppController {
         let docker = dockerProcesses(in: procs).filter { p in !pausedProcesses.contains { $0.pid == p.pid } }
         guard !docker.isEmpty else { return }   // quit meanwhile, or already paused (Always pause)
         let ps = runTool("/bin/ps", ["-axo", "pid=,args="])
-        guard !ps.isEmpty else { logLine("Docker rule: couldn't run ps, so left Docker running in case Claude Code runs under it"); return }
+        guard !ps.isEmpty else { logLine("Docker rule: couldn't run ps, so left Docker running in case a coding agent runs under it"); return }
         let claude = claudePids(psLines: ps.split(separator: "\n").map(String.init))
         if let why = claudeUsesDocker(dockerPIDs: docker.map(\.pid), procs: procs, claudePIDs: claude) {
             logLine("kept Docker running: \(why)")

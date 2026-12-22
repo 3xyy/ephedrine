@@ -39,7 +39,7 @@ public enum ShortcutAction: String, CaseIterable, Codable {
         case .needsYou:  return "Go to the agent that needs you, or finished last"
         case .leaving:   return "I'm leaving, or I'm back"
         case .stayAwake: return "Stay awake until I turn it off, or turn it off"
-        case .keepAwake: return "Turn keeping awake for Claude on or off"
+        case .keepAwake: return "Turn keeping awake for agents on or off"
         case .settings:  return "Open Settings"
         }
     }

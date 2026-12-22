@@ -72,7 +72,7 @@ struct SetupView: View {
                 Image(nsImage: NSApp.applicationIconImage).resizable().frame(width: 56, height: 56)
                 VStack(alignment: .leading, spacing: 4) {
                     Text("Welcome to Ephedrine").font(.title2.bold())
-                    Text("It keeps your Mac awake while Claude Code works and lets it sleep when Claude's done. Turn on what you want below. You can come back here any time from Settings → About.")
+                    Text("It keeps your Mac awake while Claude Code, Codex and other coding agents work, and lets it sleep when they're done. Turn on what you want below. You can come back here any time from Settings → About.")
                         .foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
                 }
             }
@@ -80,8 +80,8 @@ struct SetupView: View {
 
             Form {
                 Section("The basics") {
-                    SetupRow(symbol: "link", title: "Claude Code hooks",
-                             detail: "How Ephedrine knows Claude is working. Running “ephedrine setup” in Terminal adds them to ~/.claude/settings.json. Sessions that were already open need a restart.") {
+                    SetupRow(symbol: "link", title: "Agent hooks",
+                             detail: "How Ephedrine knows an agent is working. Running “ephedrine setup” in Terminal adds them to Claude Code (~/.claude/settings.json), and to Codex and OpenCode if you have them. Sessions that were already open need a restart.") {
                         if state.hooks { Allowed("Installed") }
                         else {
                             Button("Copy command") {
@@ -119,7 +119,7 @@ struct SetupView: View {
                 }
                 Section("For the Terminal features") {
                     SetupRow(symbol: "terminal", title: "Control Terminal",
-                             detail: "Reads Terminal.app tabs to tell when Claude is busy, and types “continue” when it stops on an API error or a usage limit. Only used if you turn those on under Settings → Claude Code.") {
+                             detail: "Reads Terminal.app tabs to tell when Claude is busy, and types “continue” when it stops on an API error or a usage limit. Only used if you turn those on under Settings → Agents.") {
                         switch state.terminal {
                         case .granted?: Allowed()
                         case .denied?: Button("Open Settings") {
@@ -138,7 +138,7 @@ struct SetupView: View {
                         else { Button(controller.lastUsageFetch == nil ? "Allow" : "Try again") { controller.fetchUsage() } }
                     }
                     SetupRow(symbol: "laptopcomputer", title: "Lid-closed mode",
-                             detail: "Lets Claude keep working with the lid shut. Adds a one-line sudo rule that only allows “pmset disablesleep” and Low Power Mode. Asks for your password once.") {
+                             detail: "Lets agents keep working with the lid shut. Adds a one-line sudo rule that only allows “pmset disablesleep” and Low Power Mode. Asks for your password once.") {
                         if controller.lidSetupOK { Allowed("Set up") }
                         else { Button("Set up…") { controller.setupLid() } }
                     }

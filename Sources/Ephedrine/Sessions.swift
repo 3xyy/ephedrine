@@ -70,15 +70,20 @@ private func claudeProcesses(_ all: [ProcEntry]) -> [ClaudeProcess] {
         }
 }
 
+/// Where a process that left no note is, from its environment.
+private func placeNow(_ pid: Int32, tty: String?) -> SessionPlace {
+    SessionPlace(env: procArgs2(pid).flatMap(parseProcEnv) ?? [:], pid: pid, tty: tty)
+}
+
 /// Brings the session's window to the front. nil when it did, else why not.
 private func show(_ sid: String, _ noted: SessionPlace) -> CantShow? {
     let all = processSnapshot()
-    let attached = all.filter { $0.name == "claude" }.compactMap { e in browserArgv(pid: e.pid).map { (pid: e.pid, argv: $0) } }
-    switch sessionWindow(sid, noted, agentForSession(sid) == .claude ? claudeProcesses(all) : [], attached: attached) {
+    func commands() -> [(pid: Int32, argv: [String])] { all.compactMap { e in browserArgv(pid: e.pid).map { (pid: e.pid, argv: $0) } } }
+    switch sessionWindow(sid, noted, agentForSession(sid) == .claude ? claudeProcesses(all) : [], running: commands) {
     case .own:
         return show(noted).map { CantShow(why: $0) }
     case .shownBy(let pid):
-        return show(SessionPlace(env: procArgs2(pid).flatMap(parseProcEnv) ?? [:], pid: pid, tty: processTTY(pid))).map { CantShow(why: $0) }
+        return show(placeNow(pid, tty: processTTY(pid))).map { CantShow(why: $0) }
     case .hidden(let job):
         let why = "It's running in the background and no window shows it."
         guard let job else { return CantShow(why: why) }
@@ -103,18 +108,20 @@ private func showCmuxPane(_ surface: String, _ cli: String) -> String? {
 }
 
 /// The same for a place whose process is the one in the window.
-private func show(_ p: SessionPlace) -> String? {
-    var tty = p.tty ?? p.pid.flatMap(processTTY), pid = p.pid
+private func show(_ noted: SessionPlace) -> String? {
+    var p = noted
     if let pane = p.tmuxPane {
         guard let client = showTmuxPane(pane, socket: p.tmuxSocket) else { return "It runs in tmux, and no window shows that session right now." }
-        tty = client.tty; pid = client.pid
+        // Inside tmux the environment is that of the window tmux was started in, not the one showing it.
+        p = placeNow(client.pid, tty: client.tty)
     }
-    if let surface = p.cmuxSurface, let cli = runningCmuxCLI(), let cmux = runningApp(cmuxBundleID) {
+    let tty = p.tty ?? p.pid.flatMap(processTTY), host = p.pid.flatMap(windowedApp)
+    if let surface = cmuxPane(p, host: host?.bundleIdentifier, cmux: cmuxBundleID), let cli = runningCmuxCLI(), let cmux = runningApp(cmuxBundleID) {
         let why = showCmuxPane(surface, cli)
         bringToFront(cmux)
         return why
     }
-    guard let app = pid.flatMap(windowedApp) ?? runningApp(p.app) else { return "Its window can't be found." }
+    guard let app = host ?? runningApp(p.app) else { return "Its window can't be found." }
     if let tty, let id = app.bundleIdentifier, let script = showTabScript(app: id, tty: tty) {
         let (out, err) = runOsascript(script)
         if out.trimmingCharacters(in: .whitespacesAndNewlines) == "ok" { return nil }

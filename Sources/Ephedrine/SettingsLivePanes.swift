@@ -41,14 +41,14 @@ struct NowPane: View {
                     }
                 }
             } right: {
-                SettingsCard(symbol: "checkmark.circle", title: "Claude") {
-                    SettingsRow("Claude is done, stop waiting for it",
-                                subtitle: "Use after cancelling Claude with Ctrl-C (which sends no signal), so the Mac doesn't stay awake waiting for it. Clears every agent's session; one still working counts again at its next step.") {
+                SettingsCard(symbol: "checkmark.circle", title: "Agents") {
+                    SettingsRow("Everything's done, stop waiting",
+                                subtitle: "Use after cancelling an agent with Ctrl-C (which sends no signal), so the Mac doesn't stay awake waiting for it. Clears every session; one still working counts again at its next step.") {
                         Button("Stop waiting") { controller.resetIdle() }.buttonStyle(SettingsButtonStyle())
                     }
                 }
                 SettingsCard(symbol: "figure.walk", title: "I'm leaving") {
-                    SettingsNote("Pauses other apps and turns the screen off. Claude keeps working, then the Mac sleeps a minute after it's done. Move the mouse, type or open the lid to come back.")
+                    SettingsNote("Pauses other apps and turns the screen off. The agents keep working, then the Mac sleeps a minute after they're done. Move the mouse, type or open the lid to come back.")
                 }
             }
         }
@@ -88,7 +88,7 @@ struct LidPane: View {
                 SettingsColumns {
                     SettingsCard(symbol: "laptopcomputer", title: "Lid-closed mode") {
                         SettingsRow("Set up lid-closed mode",
-                                    subtitle: "A MacBook sleeps the moment its lid closes, even while Claude is working. Setup installs a one-line rule (\(lidSudoersPath)) that lets Ephedrine switch macOS's “disable sleep” setting and Low Power Mode on and off without a password. Nothing else gets admin rights. Asks for your password once.") {
+                                    subtitle: "A MacBook sleeps the moment its lid closes, even while an agent is working. Setup installs a one-line rule (\(lidSudoersPath)) that lets Ephedrine switch macOS's “disable sleep” setting and Low Power Mode on and off without a password. Nothing else gets admin rights. Asks for your password once.") {
                             Button("Set up lid-closed mode…") { controller.setupLid() }
                                 .buttonStyle(SettingsButtonStyle(.primary))
                         }
@@ -123,8 +123,8 @@ struct LidPane: View {
         let keyboardRefusal = KeyboardBacklight.shared.refusal != nil   // why goes to the log, at each lid close
         let lowPowerStep = controller.lowPowerSetupNeeded
         return SettingsCard(symbol: "laptopcomputer", title: "While the lid is shut") {
-            toggleRow("While Claude is working",
-                      "Close the lid and Claude keeps going, error retries and usage-limit waits included. A minute after it finishes, the Mac sleeps. Only while “Keep awake while Claude is working” is on.",
+            toggleRow("While agents work",
+                      "Close the lid and they keep going, error retries and usage-limit waits included. A minute after they finish, the Mac sleeps. Only while “Keep awake while agents work” is on.",
                       $settings.lidWhileClaude)
             SettingsRow("Check for Remote Control messages while asleep",
                         subtitle: "With the lid shut, macOS wakes the Mac for a few seconds every 10 to 20 minutes. Ephedrine turns those into a full wake for 2 minutes, so `claude remote-control` can pick up what you sent from your phone. If Claude starts working, the Mac stays awake until it's done, then sleeps again. Only on the charger: on battery, macOS doesn't let these short wakes become full ones.") {
@@ -132,7 +132,7 @@ struct LidPane: View {
             }
             .disabled(!settings.lidWhileClaude)
             toggleRow("Lock the screen when the lid closes",
-                      "The Mac stays awake with the lid shut, so macOS doesn't lock it by itself. Opening the lid shows the lock screen; Claude keeps working behind it.",
+                      "The Mac stays awake with the lid shut, so macOS doesn't lock it by itself. Opening the lid shows the lock screen; the agents keep working behind it.",
                       $settings.lidLockOnClose)
             toggleRow("Pause other apps while it's shut",
                       "Like “I'm leaving”. They resume when you open the lid, or once the Mac is no longer kept awake. Not with an external display attached.",
@@ -147,14 +147,14 @@ struct LidPane: View {
             }
             .disabled(keyboardRefusal)
             toggleRow("Pause Docker while it's shut",
-                      "Only when no container is running. Docker is asked twice, and if it doesn't answer it keeps running. It resumes when you open the lid. A docker command Claude starts after the lid shuts waits until you open it.",
+                      "Only when no container is running. Docker is asked twice, and if it doesn't answer it keeps running. It resumes when you open the lid. A docker command an agent starts after the lid shuts waits until you open it.",
                       $settings.lidDockerRule)
             toggleRow("Low Power Mode while the lid is shut",
                       (lowPowerStep ? "Needs the setup re-run above. " : "")
                           + "On battery, turns Low Power Mode on while the Mac stays awake with the lid shut, and off again when the lid opens. If you turned it on yourself, it stays on.",
                       $settings.lowPowerOnLidShut, warning: lowPowerStep)
             toggleRow("Warn when a browser would slow down with the lid shut",
-                      "Chrome, Edge, Brave, Arc, Comet and Chromium slow down hidden windows, which stalls Claude working in the browser. The menu then offers to relaunch the browser with two flags that stop that. It asks before quitting anything.",
+                      "Chrome, Edge, Brave, Arc, Comet and Chromium slow down hidden windows, which stalls an agent working in the browser. The menu then offers to relaunch the browser with two flags that stop that. It asks before quitting anything.",
                       $settings.browserThrottleWarning)
         }
     }
@@ -171,7 +171,7 @@ struct LidPane: View {
                 .pickerStyle(.menu)
             }
             SettingsRow("Lid shut longer than",
-                        subtitle: "A backstop in case Claude looks busy for ages, say a stuck session. Stay awake runs as chosen. When either of these hits with the lid shut, the Mac goes to sleep. The battery limit is under Sleep and covers the lid too.") {
+                        subtitle: "A backstop in case an agent looks busy for ages, say a stuck session. Stay awake runs as chosen. When either of these hits with the lid shut, the Mac goes to sleep. The battery limit is under Sleep and covers the lid too.") {
                 Picker("Lid shut longer than", selection: $settings.lidClosedCapHours) {
                     Text("No limit").tag(0)
                     ForEach([1, 2, 4, 8, 12], id: \.self) { Text($0 == 1 ? "1 hour" : "\($0) hours").tag($0) }
@@ -250,7 +250,7 @@ struct AwayPane: View {
             SettingsColumns {
                 SettingsCard(symbol: "play.circle", title: "Always kept running") {
                     SettingsRow(AppController.awayKeepRunning.map(appName).filter { !$0.contains(".") }.sorted().joined(separator: ", "),
-                                subtitle: "Plus any browser, terminals and editors that can host Claude Code, and call apps.")
+                                subtitle: "Plus any browser, terminals and editors that can host an agent, and call apps.")
                 }
                 SettingsCard(symbol: "plus.circle", title: "Also keep running") {
                     appRows(settings.awayKeepRunning, remove: { id in settings.awayKeepRunning.removeAll { $0 == id } },
