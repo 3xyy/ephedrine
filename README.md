@@ -27,7 +27,7 @@
 </p>
 
 <p align="center">
-  <img src="docs/menu.png" width="300" alt="The Ephedrine menu: a status card, usage bars for Claude and Codex, and the main actions">
+  <img src="docs/menu.png" width="300" alt="The Ephedrine menu: a status card, your open sessions, usage bars for Claude and Codex, and the main actions">
   &nbsp;&nbsp;
   <img src="docs/settings.png" width="560" alt="The Lid closed pane in Settings">
 </p>
