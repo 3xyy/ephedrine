@@ -22,7 +22,7 @@ public struct SessionPlace: Equatable, Sendable {
     }
 }
 
-private func breaksLine(_ u: Unicode.Scalar) -> Bool {
+func breaksLine(_ u: Unicode.Scalar) -> Bool {
     u.value < 0x20 || (0x7F...0x9F).contains(u.value) || u.value == 0x2028 || u.value == 0x2029
 }
 

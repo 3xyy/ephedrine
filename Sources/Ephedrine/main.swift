@@ -192,6 +192,8 @@ final class AppController: NSObject, NSApplicationDelegate, NSMenuDelegate, UNUs
     var armed = false
     var awayMode = false
     var waitNotices = WaitNotices()        // which waiting agents were announced
+    let weekUse = WeekUseReader()
+    weak var weekMenu: NSMenu?        // WeekUse.swift's submenu, while the menu is up
     var sessionTitles: [String: (path: String, size: UInt64, title: String?)] = [:]   // Sessions.swift
     var lastVisited: String?          // the session the shortcut or the menu went to last
     var shownWaits: Set<String> = []
@@ -1657,6 +1659,7 @@ final class AppController: NSObject, NSApplicationDelegate, NSMenuDelegate, UNUs
     }
 
     func menuNeedsUpdate(_ menu: NSMenu) {
+        guard menu === statusItem.menu else { return }   // the week's submenu has us as its delegate too
         durationPanel.close()
         if settings.setupDone && (lastUsageFetch == nil || Date().timeIntervalSince(lastUsageFetch!) > 60) { fetchUsage() }
         askCodexUsage(menuOpening: true)
@@ -1775,6 +1778,7 @@ final class AppController: NSObject, NSApplicationDelegate, NSMenuDelegate, UNUs
         let uItem = NSMenuItem()
         uItem.view = uv
         menu.addItem(uItem)
+        menu.addItem(weekUseMenuItem())
     }
 
     // MARK: actions
@@ -1812,6 +1816,7 @@ final class AppController: NSObject, NSApplicationDelegate, NSMenuDelegate, UNUs
     }
 
     func menuWillOpen(_ menu: NSMenu) {
+        if menu === weekMenu { weekMenuOpened() }
         guard menu === statusItem.menu else { return }
         menuOpenedAt = ProcessInfo.processInfo.systemUptime
         hotkeys.setSuspended(true, by: "menu")
