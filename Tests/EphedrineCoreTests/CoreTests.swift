@@ -248,7 +248,7 @@ private let backgroundAgentScreen = """
 
     ✻ Waiting for 1 background agent to finish
 
-    uv@mac Scholr % 
+    uv@mac Coffee % 
     """))
 }
 

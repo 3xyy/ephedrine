@@ -10,7 +10,7 @@ private func f(_ name: String, _ contents: String, written ago: TimeInterval = 0
 private func m(_ name: String, _ left: Double, written ago: TimeInterval = 0) -> MarkerFile {
     f(name, "\(Int(now.timeIntervalSince1970 + left))", written: ago)
 }
-private func wait(_ sid: String, _ kind: String, ago: Double, _ folder: String = "Scholr") -> MarkerFile {
+private func wait(_ sid: String, _ kind: String, ago: Double, _ folder: String = "Coffee") -> MarkerFile {
     f(sid + "~wait", "\(Int(now.timeIntervalSince1970 - ago)) \(kind) \(folder)", written: ago)
 }
 /// `input`: seconds since anything was touched; `terminal`: since that was with a terminal in front.
@@ -33,7 +33,7 @@ private func scan(_ files: [MarkerFile], input ago: Double = 9999, terminal: Dou
     }
     #expect(q(299).live["s1"] != nil)
     #expect(q(300).live["s1"] == nil)
-    #expect(q(300).waiting["s1"] == SessionWait(session: "s1", since: now.addingTimeInterval(-300), kind: .question, folder: "Scholr"))
+    #expect(q(300).waiting["s1"] == SessionWait(session: "s1", since: now.addingTimeInterval(-300), kind: .question, folder: "Coffee"))
     #expect(q(300).quietEnds == ["s1"] && q(300).spent.isEmpty)    // its markers stay: the answer puts it back to work
 }
 
@@ -135,16 +135,16 @@ private func scan(_ files: [MarkerFile], input ago: Double = 9999, terminal: Dou
 
 @Test func eachWaitIsToldOnce() {
     var n = WaitNotices()
-    let a = SessionWait(session: "s1", since: now, kind: .question, folder: "Scholr")
+    let a = SessionWait(session: "s1", since: now, kind: .question, folder: "Coffee")
     let b = SessionWait(session: "codex-1", since: now, kind: .permission, folder: nil)
     #expect(n.due(["s1": a], fullyAwake: false, now: now).isEmpty)                    // napping: later
     #expect(n.due(["s1": a], fullyAwake: true, now: now + 3) == [a])
     #expect(n.due(["s1": a, "codex-1": b], fullyAwake: true, now: now + 6) == [b])
     #expect(n.due([:], fullyAwake: true, now: now + 9).isEmpty)
-    let again = SessionWait(session: "s1", since: now + 60, kind: .question, folder: "Scholr")
+    let again = SessionWait(session: "s1", since: now + 60, kind: .question, folder: "Coffee")
     #expect(n.due(["s1": again], fullyAwake: true, now: now + 60) == [again])         // a new question
     #expect(n.due(["old": a], fullyAwake: true, now: now + 600).isEmpty)              // Ephedrine started long after
-    #expect(a.title == "Claude Code needs you in Scholr" && b.title == "Codex needs you")
+    #expect(a.title == "Claude Code needs you in Coffee" && b.title == "Codex needs you")
     #expect(waitingStatus([]) == nil && waitingStatus([a]) == a.title && waitingStatus([a, b]) == "2 agents need you")
 }
 

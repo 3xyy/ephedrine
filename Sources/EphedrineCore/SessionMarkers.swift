@@ -37,7 +37,7 @@ public struct SessionWait: Equatable, Sendable {
         switch kind { case .question: return 300; case .permission: return 1800; case .limit: return 0 }
     }
 
-    /// "Claude Code needs you in Scholr" and what for.
+    /// "Claude Code needs you in Coffee" and what for.
     public var title: String { agentForSession(session).displayName + " needs you" + (folder.map { " in \($0)" } ?? "") }
     public var body: String {
         switch kind {
@@ -152,7 +152,7 @@ public struct WaitNotices: Sendable {
     }
 }
 
-/// The status line while nothing works but someone waits: "Claude Code needs you in Scholr".
+/// The status line while nothing works but someone waits: "Claude Code needs you in Coffee".
 public func waitingStatus(_ waiting: [SessionWait]) -> String? {
     guard let first = waiting.max(by: { $0.since < $1.since }) else { return nil }
     return waiting.count == 1 ? first.title : "\(waiting.count) agents need you"

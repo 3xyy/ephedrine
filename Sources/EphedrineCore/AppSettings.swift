@@ -24,6 +24,10 @@ public final class AppSettings: ObservableObject {
     /// On battery, nothing is kept awake at or below this % (10, 20, 30, or
     /// lidOnlyPluggedIn = never on battery). Key kept from when only lid mode used it.
     @Published public var batteryFloor: Int { didSet { save(batteryFloor, "lidBatteryFloor") } }
+    /// Stay awake whenever the Mac is on the charger (chargerHolds), with the screen on and the lid shut too.
+    @Published public var awakeOnCharger: Bool { didSet { save(awakeOnCharger, "awakeOnCharger") } }
+    @Published public var chargerScreenOn: Bool { didSet { save(chargerScreenOn, "chargerScreenOn") } }
+    @Published public var chargerLid: Bool { didSet { save(chargerLid, "chargerLid") } }
     /// At the battery limit, pause Claude Code once the owner is away and sleep the Mac (BatteryPause).
     @Published public var batteryPauseClaude: Bool { didSet { save(batteryPauseClaude, "batteryPauseClaude") } }
     /// Global keyboard shortcuts (Settings › Shortcuts), saved as JSON.
@@ -113,6 +117,9 @@ public final class AppSettings: ObservableObject {
         batteryFloor = floor
         if floor < minBatteryFloor { defaults.set(minBatteryFloor, forKey: "lidBatteryFloor"); batteryFloor = minBatteryFloor }   // "No limit" is gone
         batteryPauseClaude = bool("batteryPauseClaude", true)
+        awakeOnCharger = bool("awakeOnCharger", false)
+        chargerScreenOn = bool("chargerScreenOn", true)
+        chargerLid = bool("chargerLid", true)
         shortcuts = defaults.data(forKey: "shortcuts").flatMap { try? JSONDecoder().decode(ShortcutBindings.self, from: $0) }
             ?? ShortcutBindings()
         lidPauseApps = bool("lidPauseApps", true)

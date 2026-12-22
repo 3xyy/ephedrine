@@ -453,7 +453,7 @@ private func drivePlugin(_ steps: String, mode: String, home: String = scratch("
     let steps = """
     [{"type": "session.execution.started", "data": {"sessionID": "m"}},
      {"type": "session.tool.called", "data": {"sessionID": "m", "id": "c1"}},
-     {"type": "permission.asked", "location": {"directory": "/Users/x/Scholr"}, "data": {"id": "per_1", "sessionID": "m"}},
+     {"type": "permission.asked", "location": {"directory": "/Users/x/Coffee"}, "data": {"id": "per_1", "sessionID": "m"}},
      {"type": "session.tool.input.started", "data": {"sessionID": "m", "id": "c1"}},
      {"type": "permission.replied", "data": {"sessionID": "m", "requestID": "per_1", "reply": "once"}},
      {"type": "session.tool.success", "data": {"sessionID": "m", "id": "c1"}},

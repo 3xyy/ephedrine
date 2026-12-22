@@ -68,14 +68,15 @@ public struct LidInputs {
     public var closedCap: TimeInterval   // Claude-driven mode stops once the lid's been shut this long; 0 = never
     public var checkIn: Bool         // a Remote Control check-in is open (RemoteCheckIn.isOpen)
     public var fullyAwake: Bool      // systemFullyAwake: false during a nap (DarkWake)
+    public var charger: Bool         // "Stay awake while plugged in" is holding, lid included (chargerHolds)
     public var now: Date
     public init(whileClaude: Bool, claudeBusy: Bool, lidClosed: Bool, onBattery: Bool,
                 batteryPercent: Int?, batteryFloor: Int, hot: Bool, closedCap: TimeInterval = 0,
-                checkIn: Bool = false, fullyAwake: Bool = true, now: Date) {
+                checkIn: Bool = false, fullyAwake: Bool = true, charger: Bool = false, now: Date) {
         self.whileClaude = whileClaude; self.claudeBusy = claudeBusy; self.lidClosed = lidClosed
         self.onBattery = onBattery; self.batteryPercent = batteryPercent; self.batteryFloor = batteryFloor
         self.hot = hot; self.closedCap = closedCap; self.checkIn = checkIn; self.fullyAwake = fullyAwake
-        self.now = now
+        self.charger = charger; self.now = now
     }
 }
 
@@ -123,7 +124,7 @@ public func stepLid(_ s: inout LidState, _ i: LidInputs) -> LidOutput {
         fromClaude = false
         if !s.capped { s.capped = true; out.capReached = true }
     }
-    let wanted = s.session != nil || fromClaude || i.checkIn
+    let wanted = s.session != nil || fromClaude || i.checkIn || i.charger
     let guardNow = lidGuard(i)
 
     if let g = guardNow, wanted || s.tripped != nil {

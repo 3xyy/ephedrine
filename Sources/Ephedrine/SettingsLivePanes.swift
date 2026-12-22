@@ -327,6 +327,16 @@ struct AboutPane: View {
                     SettingsRow("Log") {
                         Button("Open log…") { controller.openLogs() }.buttonStyle(SettingsButtonStyle(.secondary))
                     }
+                    SettingsRow("Report a problem",
+                                subtitle: "Copy the details (versions, power, lid and which settings are on; no names of apps, folders or networks), then paste them into a new issue on GitHub.") {
+                        HStack(spacing: 10) {
+                            Button(savedLabelVisible(savedAt: ui.reportCopiedAt, now: now) ? "Copied" : "Copy details") {
+                                controller.copyBugReport { ui.reportCopiedAt = Date() }
+                            }
+                            .buttonStyle(SettingsButtonStyle(.secondary))
+                            Button("New issue…") { controller.reportProblem() }.buttonStyle(SettingsButtonStyle(.secondary))
+                        }
+                    }
                 }
             } right: {
                 SettingsCard(symbol: "arrow.down.circle", title: "Updates") {

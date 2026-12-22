@@ -285,14 +285,14 @@ extension AppController {
 
     /// Called from evaluate() every tick. `battery`: the percent after
     /// BatteryReadMisses, so a battery that can't be read stops it too.
-    func updateLidMode(claudeBusy: Bool, battery: Int?) {
+    func updateLidMode(claudeBusy: Bool, charger: Bool, battery: Int?) {
         let closed = lidClosedNow()
         let thermal = ProcessInfo.processInfo.thermalState
         var inputs = LidInputs(
             whileClaude: settings.lidWhileClaude, claudeBusy: claudeBusy, lidClosed: closed,
             onBattery: !onACPower(), batteryPercent: battery, batteryFloor: settings.batteryFloor,
             hot: lidTooHot(thermal, limit: settings.lidHeatLimit),
-            closedCap: TimeInterval(settings.lidClosedCapHours * 3600), fullyAwake: fullyAwake, now: Date())
+            closedCap: TimeInterval(settings.lidClosedCapHours * 3600), fullyAwake: fullyAwake, charger: charger, now: Date())
         // Before reading the switch: starting a check-in turns sleep off right away.
         stepCheckIn(closed: closed, guarded: lidGuardActive(lidState, inputs) || batteryStop.stopped, claudeBusy: claudeBusy)
         inputs.checkIn = checkIn.isOpen
@@ -810,7 +810,7 @@ extension AppController {
     func lidStatusText() -> String? {
         guard lidActive else { return nil }
         if !fm.fileExists(atPath: lidMarkerPath) { return "Sleep is disabled (pmset disablesleep, not by Ephedrine)" }
-        if lidState.session != nil { return "The lid can be shut" }
+        if lidState.session != nil || (chargerHolding && settings.chargerLid) { return "The lid can be shut" }
         return "Lid can be closed while Claude works"
     }
 

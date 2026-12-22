@@ -60,6 +60,7 @@ final class SettingsUI: ObservableObject {
     @Published var hotspotMessage = ""        // why the last Save did nothing
     @Published var cmuxSavedAt: Date?         // when Save last worked, for the 4-second "Saved" label
     @Published var hotspotSavedAt: Date?
+    @Published var reportCopiedAt: Date?
     @Published var tmuxTarget = ""            // typed in Claude Code › tmux panes, cleared once added
     @Published var soundNames: [String] = []  // the sounds on this Mac, listed when the Sounds pane opens
 }
@@ -272,7 +273,8 @@ struct SleepPane: View {
 
     var body: some View {
         let banner = SettingsBanners.sleep(enabled: settings.enabled, finishMode: settings.finishMode,
-                                           waitSeconds: Int(controller.effectiveGraceSeconds()), powerMode: settings.powerMode)
+                                           waitSeconds: Int(controller.effectiveGraceSeconds()), powerMode: settings.powerMode,
+                                           awakeOnCharger: settings.awakeOnCharger)
         VStack(alignment: .leading, spacing: 16) {
             SettingsBanner(symbol: SettingsPane.sleep.symbol, headline: banner.headline, sentence: banner.sentence)
             SettingsColumns {
@@ -305,12 +307,27 @@ struct SleepPane: View {
                         .pickerStyle(.menu)
                     }
                 }
+                SettingsCard(symbol: "powerplug", title: "On the charger") {
+                    SettingsRow("Stay awake while plugged in",
+                                subtitle: "Whether or not anything is working. Unplug it and it sleeps as usual, right away if the lid is shut. “I'm leaving” still lets it sleep once Claude is done, and so does a Mac that gets too hot.") {
+                        Toggle("Stay awake while plugged in", isOn: $settings.awakeOnCharger).toggleStyle(ClayToggleStyle())
+                    }
+                    SettingsRow("Keep the screen on", subtitle: "So the Mac doesn't lock by itself either. Off, the screen turns off as set in System Settings and only the Mac stays awake.") {
+                        Toggle("Keep the screen on", isOn: $settings.chargerScreenOn).toggleStyle(ClayToggleStyle())
+                    }
+                    .disabled(!settings.awakeOnCharger)
+                    SettingsRow("With the lid shut too",
+                                subtitle: controller.lidSetupOK ? "What else happens while it's shut is under Lid closed." : "Needs the setup under Lid closed. Until then it sleeps when you shut the lid.") {
+                        Toggle("With the lid shut too", isOn: $settings.chargerLid).toggleStyle(ClayToggleStyle())
+                    }
+                    .disabled(!settings.awakeOnCharger || !controller.lidSetupOK)
+                }
             } right: {
                 SettingsCard(symbol: "battery.50", title: "On battery") {
                     SettingsRow("Keep it awake",
                                 subtitle: "Covers everything Ephedrine keeps awake for: Claude, “I'm leaving”, Stay awake and the lid. At the limit it lets the Mac sleep until you plug it in, so the battery never runs flat. Above it, “Also keep awake while…” gets an hour at most on battery, and so does a usage-limit wait while the lid is open. Close the lid while you're at the Mac and the wait is held until the reset.") {
                         Picker("Keep it awake", selection: $settings.batteryFloor) {
-                            ForEach([30, 20, 10], id: \.self) { Text("Down to \($0)%").tag($0) }
+                            ForEach([80, 50, 30, 20, 10], id: \.self) { Text("Down to \($0)%").tag($0) }
                             Text("Only on the charger").tag(lidOnlyPluggedIn)
                         }
                         .pickerStyle(.menu)

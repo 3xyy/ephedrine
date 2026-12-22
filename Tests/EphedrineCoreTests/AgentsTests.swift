@@ -86,7 +86,7 @@ import Testing
 }
 
 @Test func sessionMarkersNameTheirAgent() {
-    #expect(agentForSession("6a3deb0e-266f-4c9f-9c64-e1d6a59fd25a") == .claude)
+    #expect(agentForSession("2c7e51b8-1d2e-4f3a-9b4c-6d7e8f9a0b1c") == .claude)
     #expect(agentForSession("codex-019b2c1e-aaaa") == .codex)
     #expect(agentForSession("opencode-ses_abc") == .opencode)
     #expect(workingStatus(sessions: ["a"]) == "Awake, Claude is working")

@@ -72,6 +72,8 @@ final class AppController: NSObject, NSApplicationDelegate, NSMenuDelegate, UNUs
     var claudePausedProcesses: [PausedProcess] = [] // what the battery pause stopped (also in pausedProcesses)
     var claudeResumedAt = Date.distantPast          // a "went to sleep" error after this was our doing (ScanFlags)
     var batteryMisses = BatteryReadMisses()         // a battery that can't be read counts as at the floor
+    var chargerHolding = false                      // "Stay awake while plugged in" is keeping it awake (evaluate)
+    var chargerHeldUntil: Date?                     // when that last stopped: the wait before sleeping starts over
     var heatStop = HeatStop()                       // critical heat: keep nothing awake until it cools to serious
     var heatNotedAt = Date.distantPast
     var heatLoggedAt = Date.distantPast             // the stop and cool-down log lines, at most every 30 min
@@ -362,9 +364,9 @@ final class AppController: NSObject, NSApplicationDelegate, NSMenuDelegate, UNUs
 
     /// Seconds of grace left before the sleep sequence starts.
     func graceRemaining() -> Int {
-        (settings.finishMode == .alwaysSleep)
-            ? Int(effectiveGraceSeconds() - Date().timeIntervalSince(idleSince))
-            : Int(effectiveGraceSeconds() - hidIdleSeconds())
+        graceLeft(grace: effectiveGraceSeconds(), evenIfUsed: settings.finishMode == .alwaysSleep,
+                  sinceDone: Date().timeIntervalSince(idleSince), userIdle: hidIdleSeconds(),
+                  heldUntil: chargerHeldUntil, now: Date())
     }
 
     /// Drives the idle countdown → pre-sleep warning → sleep sequence.
@@ -451,6 +453,12 @@ final class AppController: NSObject, NSApplicationDelegate, NSMenuDelegate, UNUs
             logLine("cooled down (\(thermalStateText(thermal).lowercased())), keeping the Mac awake again when needed")
         }
         let mustStop = batteryStop.stopped || heatStop.stopped   // keep nothing awake: battery at its limit, or critical heat
+        let onCharger = chargerHolds(on: settings.awakeOnCharger, pluggedIn: onACPower(), away: awayMode, mustStop: mustStop)
+        if onCharger != chargerHolding {
+            chargerHolding = onCharger
+            if !onCharger { chargerHeldUntil = Date() }
+            logLine(onCharger ? "plugged in: staying awake until it's unplugged" : "no longer staying awake for the charger")
+        }
 
         let sessions = readSessions()
         let live = sessions.live
@@ -461,13 +469,14 @@ final class AppController: NSObject, NSApplicationDelegate, NSMenuDelegate, UNUs
             playSound(doneEvent(finished, allDoneSound: settings.sound(for: .allDone)))
         }
         let manualActive = !mustStop && (manualKeepAwake || keepAwakeUntil != nil)
+        let stayNow = manualActive || onCharger   // awake whether or not anything works
         let claudeWorkingNow = settings.keepAwakeClaudeWorking && claudeWorkingCached
         let limitWakeHold = stepLimitWake(mustStop: mustStop)
         let limitWaitNow = settings.autoResumeLimit && (limitWaitPending || limitWakeHold)
         let idle = hidIdleSeconds()
         var extraActive = false
         var detectorsPending = false   // Claude just stopped and the detectors haven't answered yet
-        if settings.enabled && !busy && !manualActive && !settings.detectors.isEmpty {
+        if settings.enabled && !busy && !stayNow && !settings.detectors.isEmpty {
             // Detectors spawn `ps`, so they run off-main; evaluate uses the
             // last finished scan, every 30 s or every tick when it matters
             // (DetectorWatch.scanDue). Not rescanned in a nap: a command
@@ -510,7 +519,7 @@ final class AppController: NSObject, NSApplicationDelegate, NSMenuDelegate, UNUs
         let claudeNeeds = busy || claudeWorkingNow || limitWaitLid || (autoContinue && retryPending)
         // Before lid mode: at the floor with the lid shut, Claude is paused before the Mac sleeps.
         stepBatteryPause(lidShutAlone: lidShutAlone, idle: idle, claudeBusy: busy || claudeWorkingNow, percent: charge)
-        updateLidMode(claudeBusy: settings.enabled && claudeNeeds, battery: charge)
+        updateLidMode(claudeBusy: settings.enabled && claudeNeeds, charger: onCharger && settings.chargerLid, battery: charge)
         // An output that wasn't connected when the hold ended is unmuted once
         // it's back; a launch with the lid shut leaves the keyboard light to here too.
         // Never during the hold, and only while the Mac can be in use.
@@ -528,7 +537,7 @@ final class AppController: NSObject, NSApplicationDelegate, NSMenuDelegate, UNUs
         // The master switch gates the automatic behavior only; an explicit
         // "Stay awake" / "I'm leaving" always does what it says. "I'm leaving"
         // holds the Mac only while Claude needs it (AwaySleep below).
-        let keepAwake = !mustStop && (((settings.enabled || awayMode) && blocked) || manualActive)
+        let keepAwake = !mustStop && (((settings.enabled || awayMode) && blocked) || stayNow)
         if keepAwake {
             // Screen may sleep for pure background reasons: detector activity or a
             // session-limit wait (which can be hours), but not while Claude is
@@ -536,8 +545,10 @@ final class AppController: NSObject, NSApplicationDelegate, NSMenuDelegate, UNUs
             // has already blacked it out, so let it sleep and save the power.
             // With the lid shut the screen is dark anyway, but holding the display
             // awake kept it powered (2026-10-12: on for 9 minutes after the lid shut).
-            let displayOff = awayMode || lidShutAlone || (settings.allowDisplaySleep && !busy && !manualActive && !claudeWorkingNow
-                && (extraActive || limitWaitNow))
+            let displayOff = !screenHeld(
+                dark: awayMode || lidShutAlone, chosen: manualActive, agentWorking: settings.enabled && (busy || claudeWorkingNow),
+                background: extraActive || limitWaitNow, backgroundSleepsScreen: settings.allowDisplaySleep,
+                charger: onCharger, chargerKeepsScreen: settings.chargerScreenOn)
             if awake.apply(system: true, display: !displayOff) {
                 logLine("keep-awake ON (\(displayOff ? "system-only" : "display+system"))")
             }
@@ -566,7 +577,7 @@ final class AppController: NSObject, NSApplicationDelegate, NSMenuDelegate, UNUs
         // Not in a nap: the countdown and its warning there are pointless.
         // The battery pause has its own heads-up and sleep: one notification, not two.
         // Nor in a wake of a couple of seconds (a notification can make one out of a nap).
-        if settings.enabled && armed && !blocked && !manualActive && !awayMode && fullyAwake && lidState.session == nil
+        if settings.enabled && armed && !blocked && !stayNow && !awayMode && fullyAwake && lidState.session == nil
             && awakeLongEnoughToCountDown(sinceFullWake: Date().timeIntervalSince(lastFullWake))
             && batteryPause.headsUpAt == nil && !batteryPause.paused {
             if let t = autoSleepTitle() { title = t }
@@ -1330,7 +1341,8 @@ final class AppController: NSObject, NSApplicationDelegate, NSMenuDelegate, UNUs
     func stayOverNotify() {
         let c = UNMutableNotificationContent()
         c.title = "Stay awake is over"
-        c.body = "Ephedrine is back to keeping the Mac awake only while Claude works."
+        c.body = chargerHolding ? "The Mac still stays awake until you unplug it."
+            : "Ephedrine is back to keeping the Mac awake only while Claude works."
         UNUserNotificationCenter.current().add(UNNotificationRequest(identifier: "ka_stay_over", content: c, trigger: nil))
     }
 
@@ -1482,7 +1494,8 @@ final class AppController: NSObject, NSApplicationDelegate, NSMenuDelegate, UNUs
         }
         if manualKeepAwake { return "Awake until you turn it off" }
         if let until = keepAwakeUntil { return "Awake for \(fmtCountdown(Int(until.timeIntervalSinceNow))) more" }
-        if !settings.enabled { return "Off, macOS sleeps as usual" }
+        let plugged = "Awake while it's plugged in"
+        if !settings.enabled { return chargerHolding ? plugged : "Off, macOS sleeps as usual" }
         let sessions = readSessions()
         if !sessions.live.isEmpty {
             return liveStatus(sessions)
@@ -1493,6 +1506,7 @@ final class AppController: NSObject, NSApplicationDelegate, NSMenuDelegate, UNUs
         if settings.autoResumeLimit, let at = limitResumeAts.filter({ $0 > Date() }).min(), !onACPower() {
             return "Usage limit resets \(clockStr(at)); on battery the Mac can sleep instead of waiting"
         }
+        if chargerHolding { return plugged }
         if extraActiveHolding, let l = extraActiveLabel { return "Awake: " + l.prefix(1).lowercased() + l.dropFirst() }
         if extraActiveHolding { return "Awake, a background task is running" }
         if armed && settings.finishMode != .stayNormal && autoSleepAllowed() {
@@ -1506,7 +1520,9 @@ final class AppController: NSObject, NSApplicationDelegate, NSMenuDelegate, UNUs
     func nextText() -> String? {
         if batteryStop.stopped || heatStop.stopped { return nil }
         if awayMode { return awayNeededCached ? "Sleeps a minute after Claude is done" : "Sleeping within a minute" }
-        if manualKeepAwake || keepAwakeUntil != nil || !settings.enabled || !wasBlocked { return nil }
+        if manualKeepAwake || keepAwakeUntil != nil { return nil }
+        if chargerHolding { return settings.enabled && wasBlocked ? "Then stays awake until you unplug it" : "Back to normal when you unplug it" }
+        if !settings.enabled || !wasBlocked { return nil }
         guard autoSleepAllowed(), settings.finishMode != .stayNormal else { return "Then macOS sleeps as usual" }
         let g = Int(effectiveGraceSeconds())
         let wait = g < 60 ? "\(g) seconds" : "\(g / 60) min"
@@ -1686,6 +1702,8 @@ final class AppController: NSObject, NSApplicationDelegate, NSMenuDelegate, UNUs
         let forever = item("Until I turn it off", #selector(stayAwakeChosen(_:)), on: manualKeepAwake)
         forever.tag = 0
         sub.addItem(forever)
+        sub.addItem(item("While plugged in", #selector(toggleAwakeOnCharger), on: settings.awakeOnCharger,
+                         tip: "Every time it's on the charger, until you turn this off. Unplugged, it sleeps as usual."))
         if keepAwakeUntil != nil {
             sub.addItem(.separator())
             for (title, mins) in [("Add 30 minutes", 30), ("Add 1 hour", 60)] {
@@ -1712,6 +1730,7 @@ final class AppController: NSObject, NSApplicationDelegate, NSMenuDelegate, UNUs
         holder.image = NSImage(systemSymbolName: "cup.and.saucer", accessibilityDescription: nil)
         if manualKeepAwake { holder.subtitle = "Until you turn it off" }
         else if let u = keepAwakeUntil { holder.subtitle = "\(fmtDuration(Int(u.timeIntervalSinceNow))) left" }
+        else if chargerHolding { holder.subtitle = "Until you unplug it" }
         return holder
     }
 
@@ -1754,6 +1773,7 @@ final class AppController: NSObject, NSApplicationDelegate, NSMenuDelegate, UNUs
     @objc func backChosen() { setAway(.off, "clicked I'm back") }
 
     @objc func toggleEnabled() { settings.enabled.toggle() }
+    @objc func toggleAwakeOnCharger() { settings.awakeOnCharger.toggle() }
 
     /// A global shortcut was pressed. One pressed while the menu was open
     /// arrives only after it closed; the open menu already handled it.
@@ -1796,7 +1816,7 @@ final class AppController: NSObject, NSApplicationDelegate, NSMenuDelegate, UNUs
         case .stayAwake:
             if manualKeepAwake || keepAwakeUntil != nil {
                 stopStayAwake()
-                shortcutNotify("Stay awake is off", "The Mac sleeps the usual way again.")
+                shortcutNotify("Stay awake is off", chargerHolding ? "It still stays awake until you unplug it." : "The Mac sleeps the usual way again.")
             } else {
                 stayAwakeIndefinitely()
                 if awake.systemOn {

@@ -44,7 +44,13 @@ public enum SettingsBanners {
     /// What happens once Claude finishes. `waitSeconds` is the wait in use
     /// (the display-off time when it follows that). `enabled` is the master
     /// switch: off, nothing here sleeps the Mac.
-    public static func sleep(enabled: Bool, finishMode: FinishMode, waitSeconds: Int, powerMode: PowerMode) -> (headline: String, sentence: String) {
+    public static func sleep(enabled: Bool, finishMode: FinishMode, waitSeconds: Int, powerMode: PowerMode,
+                             awakeOnCharger: Bool = false) -> (headline: String, sentence: String) {
+        if awakeOnCharger {
+            let off = sleep(enabled: enabled, finishMode: finishMode, waitSeconds: waitSeconds,
+                            powerMode: powerMode == .batteryOnly ? .always : powerMode)
+            return (off.headline, off.sentence + " On the charger it stays awake until you unplug it.")
+        }
         if !enabled {
             return ("Off, macOS sleeps as usual",
                     "“Keep awake while Claude is working” is off under General, so Ephedrine doesn't sleep the Mac after Claude finishes.")
