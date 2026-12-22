@@ -3,6 +3,11 @@ import UniformTypeIdentifiers
 import UserNotifications
 import EphedrineCore
 
+/// "I'm leaving" or "I'm back", and the button does what it said when it was drawn.
+private func awayAction(_ controller: AppController) -> (title: String, handler: () -> Void) {
+    controller.awayMode ? ("I'm back", { controller.backChosen() }) : ("I'm leaving", { controller.leavingChosen() })
+}
+
 /// Live controller state; `now` changes every second, which re-renders it.
 struct NowPane: View {
     let controller: AppController
@@ -15,7 +20,7 @@ struct NowPane: View {
             SettingsBanner(symbol: SettingsPane.now.symbol, headline: controller.statusText(),
                            sentence: [controller.nextText(), controller.lidStatusText(), controller.batteryText()]
                                .compactMap { $0 }.joined(separator: "\n"),
-                           action: (title: controller.awayMode ? "I'm back" : "I'm leaving", handler: { controller.toggleAway() }))
+                           action: awayAction(controller))
             SettingsColumns {
                 SettingsCard(symbol: "sun.max", title: "Stay awake") {
                     SettingsRow("Keep it awake",
@@ -38,7 +43,7 @@ struct NowPane: View {
             } right: {
                 SettingsCard(symbol: "checkmark.circle", title: "Claude") {
                     SettingsRow("Claude is done, stop waiting for it",
-                                subtitle: "Use after cancelling Claude with Ctrl-C (which sends no signal), so the Mac doesn't stay awake waiting for it.") {
+                                subtitle: "Use after cancelling Claude with Ctrl-C (which sends no signal), so the Mac doesn't stay awake waiting for it. Clears every agent's session; one still working counts again at its next step.") {
                         Button("Stop waiting") { controller.resetIdle() }.buttonStyle(SettingsButtonStyle())
                     }
                 }
@@ -241,7 +246,7 @@ struct AwayPane: View {
         let banner = SettingsBanners.away(isAway: controller.awayMode)
         VStack(alignment: .leading, spacing: 16) {
             SettingsBanner(symbol: SettingsPane.away.symbol, headline: banner.headline, sentence: banner.sentence,
-                           action: (title: controller.awayMode ? "I'm back" : "I'm leaving", handler: { controller.toggleAway() }))
+                           action: awayAction(controller))
             SettingsColumns {
                 SettingsCard(symbol: "play.circle", title: "Always kept running") {
                     SettingsRow(AppController.awayKeepRunning.map(appName).filter { !$0.contains(".") }.sorted().joined(separator: ", "),

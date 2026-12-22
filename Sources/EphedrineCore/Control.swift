@@ -203,14 +203,17 @@ public struct ControlStatus: Codable, Equatable, Sendable {
     }
 }
 
-/// Whether to rewrite status.json: at once when the state changes, otherwise
-/// at most every `every` seconds for wording that only follows the clock, so
-/// a 3 s tick doesn't rewrite the file all day.
+/// Whether to rewrite status.json: at once when the state or the wording
+/// changes, otherwise at most every `every` seconds for numbers that only
+/// follow the clock, so a 3 s tick doesn't rewrite the file all day.
 /// `there`: whether the file still exists (someone may have deleted it).
 public func statusWriteDue(last: ControlStatus?, lastWrite: Date?, there: Bool = true, next: ControlStatus, now: Date,
                            every: TimeInterval = 30) -> Bool {
     guard there, let last, let lastWrite else { return true }
     if !next.sameState(as: last) { return true }
     if next.headline == last.headline && next.detail == last.detail { return false }
+    // "Idle, sleeping in 0:12" to "Sleeping in 9s" is over before the next turn.
+    func words(_ s: String?) -> String { (s ?? "").filter { !$0.isNumber && $0 != ":" } }
+    if words(next.headline) != words(last.headline) || words(next.detail) != words(last.detail) { return true }
     return now.timeIntervalSince(lastWrite) >= every
 }

@@ -289,7 +289,7 @@ final class AppController: NSObject, NSApplicationDelegate, NSMenuDelegate, UNUs
                 if !granted { logLine("notifications are off, so the pre-sleep warning won't show") }
             }
         }
-        let stay = UNNotificationAction(identifier: "STAY_AWAKE", title: "Stay awake", options: [.foreground])
+        let stay = UNNotificationAction(identifier: "STAY_AWAKE", title: "Stay awake 30 min", options: [.foreground])
         center.setNotificationCategories([
             UNNotificationCategory(identifier: "KA_SLEEP", actions: [stay], intentIdentifiers: [], options: []),
             UNNotificationCategory(identifier: "KA_LINK_OFF", actions: [
@@ -907,7 +907,7 @@ final class AppController: NSObject, NSApplicationDelegate, NSMenuDelegate, UNUs
         }
         let c = UNMutableNotificationContent()
         c.title = "Ephedrine"
-        c.body = "Sleeping in \(Int(preSleepWarning))s. Click “Stay awake” to cancel."
+        c.body = "Sleeping in \(Int(preSleepWarning))s. Click “Stay awake 30 min” to cancel."
         c.categoryIdentifier = "KA_SLEEP"
         center.add(UNNotificationRequest(identifier: "ka_presleep", content: c, trigger: nil))
         playSound(.sleepSoon)
@@ -932,9 +932,12 @@ final class AppController: NSObject, NSApplicationDelegate, NSMenuDelegate, UNUs
         if resp.actionIdentifier == "STAY_AWAKE" {
             cancelPendingSleep()
             armed = false
-            keepAwakeUntil = Date().addingTimeInterval(30 * 60)   // snooze 30 min
-            logLine("user chose Stay awake, snoozing 30 min")
-            evaluate()
+            logLine("chose Stay awake on the sleep warning")
+            stayAwake(minutes: 30)   // like the menu's, so the lid can be shut too
+        }
+        // A click brings Ephedrine to the front, with no window to show for most of them.
+        for delay in [0.0, 0.25] {
+            DispatchQueue.main.asyncAfter(deadline: .now() + delay) { [weak self] in self?.giveFocusBack() }
         }
         done()
     }
@@ -1482,10 +1485,7 @@ final class AppController: NSObject, NSApplicationDelegate, NSMenuDelegate, UNUs
         if !settings.enabled { return "Off, macOS sleeps as usual" }
         let sessions = readSessions()
         if !sessions.live.isEmpty {
-            // The last one "working" may only be waiting for you.
-            let working = sessions.live.keys.filter { sessions.openWaits[$0] == nil }
-            if working.isEmpty, let w = waitingStatus(Array(sessions.openWaits.values)) { return w }
-            return workingStatus(sessions: Array(sessions.live.keys))
+            return liveStatus(sessions)
         }
         if settings.keepAwakeClaudeWorking && claudeWorkingCached { return "Awake, Claude is busy in a terminal" }
         if let w = waitingStatus(Array(sessions.openWaits.values)) { return w }
@@ -1631,8 +1631,8 @@ final class AppController: NSObject, NSApplicationDelegate, NSMenuDelegate, UNUs
         menu.removeAllItems()
         addStatusAndUsage(to: menu)
         menu.addItem(.separator())
-        menu.addItem(awayMode ? item("I'm back, restore my apps", #selector(toggleAway), symbol: "arrow.uturn.backward")
-                              : item("I'm leaving", #selector(toggleAway), tip: "Pause apps, screen off, sleep when Claude's done", symbol: "figure.walk"))
+        menu.addItem(awayMode ? item("I'm back, restore my apps", #selector(backChosen), symbol: "arrow.uturn.backward")
+                              : item("I'm leaving", #selector(leavingChosen), tip: "Pause apps, screen off, sleep when Claude's done", symbol: "figure.walk"))
         menu.addItem(stayAwakeMenuItem())
         menu.addItem(.separator())
         let sw = SwitchRowView(title: "Keep awake while Claude works", isOn: settings.enabled,
@@ -1742,14 +1742,16 @@ final class AppController: NSObject, NSApplicationDelegate, NSMenuDelegate, UNUs
 
     // MARK: actions
 
-    @objc func toggleAway() {
-        if awayMode { exitAway("clicked I'm back"); return }
-        if AwayReturn.ignoresLeaving(lastReturnByInput: lastAwayReturnByInput, now: Date()) {
-            logLine("ignored I'm leaving: clicked just as input brought you back")
-            return
+    func setAway(_ asked: ControlSwitch, _ why: String) {
+        switch awayStep(asked, away: awayMode, lastReturnByInput: lastAwayReturnByInput, now: Date()) {
+        case .enter: enterAway()
+        case .exit: exitAway(why)
+        case .ignore: logLine("ignored I'm leaving: clicked just as input brought you back")
+        case .nothing: break
         }
-        enterAway()
     }
+    @objc func leavingChosen() { setAway(.on, "") }
+    @objc func backChosen() { setAway(.off, "clicked I'm back") }
 
     @objc func toggleEnabled() { settings.enabled.toggle() }
 
@@ -1790,14 +1792,18 @@ final class AppController: NSObject, NSApplicationDelegate, NSMenuDelegate, UNUs
         case .openMenu:
             statusItem.button?.performClick(nil)
         case .leaving:
-            toggleAway()
+            setAway(.toggle, "shortcut")
         case .stayAwake:
             if manualKeepAwake || keepAwakeUntil != nil {
                 stopStayAwake()
                 shortcutNotify("Stay awake is off", "The Mac sleeps the usual way again.")
             } else {
                 stayAwakeIndefinitely()
-                shortcutNotify("Staying awake", "Until you turn it off" + (lidSetupOK ? ", lid shut or not." : "."))
+                if awake.systemOn {
+                    shortcutNotify("Staying awake", "Until you turn it off" + (lidSetupOK ? ", lid shut or not." : "."))
+                } else {   // at the battery limit, or too hot
+                    shortcutNotify("Not staying awake", statusText())
+                }
             }
         case .keepAwake:
             toggleEnabled()

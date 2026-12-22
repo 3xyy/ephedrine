@@ -58,6 +58,9 @@ public struct SessionScan: Equatable, Sendable {
     /// Those that still need an answer as far as anyone can tell: what the menu and status.json say.
     public var openWaits: [String: SessionWait] { waiting.filter { !$0.value.maybeAnswered } }
 
+    /// Those really at work: one that asked you something still has its markers, but it's standing still.
+    public var working: [String] { live.keys.filter { openWaits[$0] == nil }.sorted() }
+
     /// Sessions whose markers going away isn't "finished".
     public var quietEnds: Set<String> { interrupted.union(waiting.keys) }
 }

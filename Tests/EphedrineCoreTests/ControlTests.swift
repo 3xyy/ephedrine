@@ -77,6 +77,32 @@ private func status(headline: String = "Awake for 41:02 more", away: Bool = fals
     #expect(statusWriteDue(last: status(), lastWrite: t0, next: status(away: true), now: t0 + 3))    // a real change: now
 }
 
+// New wording goes out at once; the same wording with later numbers waits.
+@Test func statusFileKeepsUpWithTheHeadline() {
+    let t0 = Date(timeIntervalSince1970: 1000), idle = status(headline: "Idle, sleeping in 0:12")
+    #expect(!statusWriteDue(last: idle, lastWrite: t0, next: status(headline: "Idle, sleeping in 0:09"), now: t0 + 3))
+    #expect(statusWriteDue(last: idle, lastWrite: t0, next: status(headline: "Sleeping in 9s…"), now: t0 + 3))
+    #expect(statusWriteDue(last: status(headline: "Sleeping in 3s…"), lastWrite: t0, next: idle, now: t0 + 3))
+    var detail = idle; detail.detail = "Then sleeps"
+    #expect(statusWriteDue(last: idle, lastWrite: t0, next: detail, now: t0 + 3))
+}
+
+// "I'm back" clicked a moment after input already brought you back used to pause everything again.
+@Test func onlyLeavingStartsAwayMode() {
+    let now = Date(timeIntervalSince1970: 1_000_000)
+    for back in [nil, now - 1, now - 60] {
+        #expect(awayStep(.off, away: false, lastReturnByInput: back, now: now) == .nothing)
+        #expect(awayStep(.off, away: true, lastReturnByInput: back, now: now) == .exit)
+        #expect(awayStep(.toggle, away: true, lastReturnByInput: back, now: now) == .exit)
+        #expect(awayStep(.on, away: true, lastReturnByInput: back, now: now) == .nothing)
+    }
+    for asked in [ControlSwitch.on, .toggle] {
+        #expect(awayStep(asked, away: false, lastReturnByInput: nil, now: now) == .enter)
+        #expect(awayStep(asked, away: false, lastReturnByInput: now - 60, now: now) == .enter)
+        #expect(awayStep(asked, away: false, lastReturnByInput: now - 1, now: now) == .ignore)
+    }
+}
+
 // A link that turns the main switch off says so; nothing else does.
 @Test func onlyALinkThatTurnsKeepAwakeOffIsAnnounced() {
     #expect(linkNeedsNotice(enabledBefore: true, enabledNow: false, sender: "com.apple.Safari"))

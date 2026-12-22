@@ -171,6 +171,13 @@ public func workingStatus(sessions: [String]) -> String {
     return "Awake, " + names.dropLast().joined(separator: ", ") + " and " + names.last! + " are working" + count
 }
 
+/// The same with those that only wait for you left out, so the headline and
+/// the count agree. When nobody else is working, it says who waits.
+public func liveStatus(_ s: SessionScan) -> String {
+    if s.working.isEmpty, let w = waitingStatus(Array(s.openWaits.values)) { return w }
+    return workingStatus(sessions: s.working)
+}
+
 // ── Busy by processor use, for agents without hooks ──
 
 /// One row of `ps -axo pid=,ppid=,time=,args=`.

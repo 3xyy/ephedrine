@@ -71,8 +71,14 @@ private func scan(_ files: [MarkerFile], input ago: Double = 9999, terminal: Dou
     var n = WaitNotices()
     let browsing = p(input: 0, terminal: 30)
     #expect(browsing.openWaits["s1"] != nil && n.due(browsing.waiting, fullyAwake: true, now: now).count == 1)
+    #expect(browsing.live["s1"] != nil && browsing.working.isEmpty)   // it holds the Mac, but isn't at work
     // Typing in a terminal since may have been the answer: no longer said to wait…
     let typing = p(input: 0, terminal: 1)
+    #expect(typing.working == ["s1"])
+    // The headline agrees with the count, and says who waits once nobody works.
+    let both = scan([m("s2", 5000, written: 10), m("codex-1~t1", 5000, written: 10), wait("codex-1", "question", ago: 5)])
+    #expect(both.live.count == 2 && both.working == ["s2"] && liveStatus(both) == "Awake, Claude is working")
+    #expect(liveStatus(scan([m("codex-1~t1", 5000, written: 10), wait("codex-1", "question", ago: 5)])).hasPrefix("Codex needs you"))
     #expect(typing.openWaits.isEmpty && typing.waiting["s1"]?.maybeAnswered == true)
     // …but still told if it wasn't yet: Claude Code only says so while its prompt stands.
     var late = WaitNotices()

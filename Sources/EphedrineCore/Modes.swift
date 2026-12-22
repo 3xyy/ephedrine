@@ -194,6 +194,18 @@ public struct AwayReturn {
     }
 }
 
+public enum AwayStep: Equatable, Sendable { case enter, exit, ignore, nothing }
+
+/// What "I'm leaving" (on), "I'm back" (off) or the shortcut (toggle) does.
+/// A menu, a Settings button or a link can be older than the state: input ends
+/// away mode by itself, and "I'm back" clicked after that must not pause
+/// everything again. So only what says "leaving" can start it.
+public func awayStep(_ asked: ControlSwitch, away: Bool, lastReturnByInput: Date?, now: Date) -> AwayStep {
+    if away { return asked == .on ? .nothing : .exit }
+    if asked == .off { return .nothing }
+    return AwayReturn.ignoresLeaving(lastReturnByInput: lastReturnByInput, now: now) ? .ignore : .enter
+}
+
 /// "I'm leaving": once nothing has needed the Mac for `quiet` seconds (Claude
 /// done, no usage-limit wait, no Stay awake), it's time to sleep. It used to
 /// hold the Mac awake until you came back, and twice that meant all night on

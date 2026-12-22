@@ -24,7 +24,7 @@ extension AppController {
     }
 
     /// Back to the app you were in, unless a window of ours is open (Settings, setup).
-    private func giveFocusBack() {
+    func giveFocusBack() {
         guard NSApp.isActive, !NSApp.windows.contains(where: { $0.isVisible && $0.styleMask.contains(.titled) }) else { return }
         NSApp.hide(nil)                       // hands the focus to the previous app…
         NSApp.unhideWithoutActivation()       // …and leaves us ready to show a window later
@@ -67,12 +67,7 @@ extension AppController {
         case .addStayAwake(let m): addStayAwake(seconds: TimeInterval(m * 60))
         case .stayAwakeOff: stopStayAwake()
         case .away(let s):
-            // On and off do nothing when already so, so a script can repeat them.
-            switch s {
-            case .on: if !awayMode { toggleAway() }
-            case .off: if awayMode { exitAway("link") }
-            case .toggle: toggleAway()
-            }
+            setAway(s, "link")   // on and off do nothing when already so, so a script can repeat them
         case .keepAwake(let s):
             switch s {
             case .on: settings.enabled = true
@@ -90,15 +85,15 @@ extension AppController {
     /// never sees half of one.
     func writeStatus(force: Bool = false) {
         let sessions = readSessions()
-        let live = sessions.live
+        let working = sessions.working
         var agents: [String] = []
-        for s in live.keys { let n = agentForSession(s).displayName; if !agents.contains(n) { agents.append(n) } }
+        for s in working { let n = agentForSession(s).displayName; if !agents.contains(n) { agents.append(n) } }
         let stay: ControlStatus.StayAwake? = manualKeepAwake ? .init(until: nil, indefinite: true)
             : keepAwakeUntil.map { .init(until: $0, indefinite: false) }
         let next = ControlStatus(version: Bundle.main.object(forInfoDictionaryKey: "CFBundleShortVersionString") as? String ?? "",
                                  pid: getpid(), enabled: settings.enabled, keepingAwake: awake.systemOn,
                                  headline: statusText(), detail: nextText(), stayAwake: stay, away: awayMode,
-                                 workingSessions: live.count, workingAgents: agents.sorted(),
+                                 workingSessions: working.count, workingAgents: agents.sorted(),
                                  waiting: sessions.openWaits.values.sorted { $0.since < $1.since }.map(ControlStatus.Waiting.init),
                                  usage: allUsageLimits.map(ControlStatus.Usage.init), updatedAt: Date())
         guard force || statusWriteDue(last: lastStatus, lastWrite: lastStatusWrite, there: fm.fileExists(atPath: statusPath),
