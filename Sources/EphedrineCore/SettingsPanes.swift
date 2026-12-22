@@ -132,9 +132,9 @@ public enum SettingsBanners {
 
     /// The Away pane's banner.
     public static func away(isAway: Bool) -> (headline: String, sentence: String) {
-        let tail = "The agents keep working, then the Mac sleeps a minute after they're done. Move the mouse, type or open the lid to come back."
+        let tail = " keep working, then the Mac sleeps a minute after they're done. Move the mouse, type or open the lid to come back."
         return ("I'm leaving pauses your apps and turns the screen off",
-                isAway ? "You're away now. " + tail : "Other apps get paused, so the agents have the Mac to themselves. " + tail)
+                isAway ? "You're away now. The agents" + tail : "Other apps get paused, so the agents have the Mac to themselves. They" + tail)
     }
 
     /// The About pane's banner. `latest` is the newer version, when there is one.

@@ -167,8 +167,8 @@ private func attention(lidSetupOK: Bool = true, lowPowerSetupNeeded: Bool = fals
     let gone = SettingsBanners.away(isAway: true)
     #expect(here.headline == "I'm leaving pauses your apps and turns the screen off")
     #expect(gone.headline == here.headline)
-    #expect(gone.sentence.hasPrefix("You're away now."))
-    #expect(here.sentence.hasPrefix("Other apps get paused, so the agents have the Mac to themselves. "))
+    #expect(gone.sentence.hasPrefix("You're away now. The agents keep working, then"))
+    #expect(here.sentence.hasPrefix("Other apps get paused, so the agents have the Mac to themselves. They keep working, then"))
     #expect(here.sentence.hasSuffix("open the lid to come back."))
 }
 
