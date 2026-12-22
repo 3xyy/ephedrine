@@ -147,7 +147,8 @@ public func transcriptSession(_ path: String) -> String? {
     let p = path.split(separator: "/").map(String.init)
     guard p.count >= 2, p.last!.hasSuffix(".jsonl") else { return nil }
     let sid = p.count == 2 ? String(p[1].dropLast(6)) : p[1]
-    return sid.range(of: "^[A-Za-z0-9-]+$", options: .regularExpression) == nil ? nil : sid   // it ends up in a command
+    // It ends up in a command: nothing that reads as an option. \z because $ can match before a last line break.
+    return sid.range(of: "\\A[A-Za-z0-9][A-Za-z0-9-]*\\z", options: .regularExpression) == nil ? nil : sid
 }
 
 /// "rollout-2026-12-21T09-34-14-01a297f3-9999-70e1-b209-bfe8df7060ac.jsonl" -> "codex-01a297f3-…"

@@ -107,6 +107,8 @@ private func codexStep(_ input: Int, _ cached: Int, _ output: Int, _ at: Date = 
     #expect(transcriptSession("-w-Coffee/abc-1/subagents/agent-a1.jsonl") == "abc-1")
     #expect(transcriptSession("-w-Coffee/abc-1/subagents/workflows/wf_1/agent-a1.jsonl") == "abc-1")
     #expect(transcriptSession("-w-Coffee/abc-1/subagents/agent-a1.meta.json") == nil)
+    #expect(transcriptSession("-w-Coffee/--some-flag.jsonl") == nil); #expect(transcriptSession("-w-Coffee/-c/subagents/agent-a1.jsonl") == nil)
+    #expect(transcriptSession("-w-Coffee/abc-1\n.jsonl") == nil)
     #expect(transcriptSession("-w-Coffee/x; rm.jsonl") == nil); #expect(transcriptSession("x.jsonl") == nil)
     #expect(codexRolloutSession("rollout-2026-12-21T09-34-14-01a297f3-9999-70e1-b209-bfe8df7060ac.jsonl") == "codex-01a297f3-9999-70e1-b209-bfe8df7060ac")
     #expect(codexRolloutSession("rollout-2026.jsonl") == nil); #expect(codexRolloutSession("notes.jsonl") == nil)
