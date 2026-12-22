@@ -161,6 +161,18 @@ public func usagePace(_ l: UsageLimit, now: Date) -> UsagePace? {
     return UsagePace(elapsed: elapsed, nowText: text, runsOutAt: runsOut)
 }
 
+/// Whether to ask for Claude's usage again: every 3 minutes, every minute while
+/// the menu is open and showing it, and right after a limit resets (`resets`:
+/// the times it gave), so an old 90% doesn't stay. After an answer that didn't
+/// come, never sooner than the 3 minutes.
+public func claudeUsageDue(lastAsked: Date?, menuOpen: Bool, failed: Bool, resets: [Date], now: Date) -> Bool {
+    guard let last = lastAsked else { return true }
+    let age = now.timeIntervalSince(last)
+    if age > 180 { return true }
+    if failed { return false }
+    return menuOpen && age > 60 || age > 10 && resets.contains { $0 > last && $0 <= now }
+}
+
 // ── Usage in the menu bar ──
 
 public enum MenuBarUsage: String, CaseIterable, Sendable {

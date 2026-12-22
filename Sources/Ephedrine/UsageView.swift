@@ -6,7 +6,7 @@ import EphedrineCore
 /// closing the menu (view-based items don't auto-dismiss), and it redraws
 /// live when the async fetch returns.
 final class UsageView: NSView {
-    struct Row {
+    struct Row: Equatable {
         let label: String     // "Session (5h)"
         let percent: Double
         let detail: String    // "38% · resets 1:10 AM"
@@ -43,6 +43,7 @@ final class UsageView: NSView {
     }
 
     func update(rows: [Row], status: String, message: String?) {
+        guard rows != self.rows || status != self.status || message != self.message else { return }   // asked every tick while the menu is open
         self.rows = rows; self.status = status; self.message = message
         let h = Self.height(rows: message == nil ? rows : [])
         if frame.height != h { setFrameSize(NSSize(width: MenuMetrics.width, height: h)) }

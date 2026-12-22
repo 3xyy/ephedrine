@@ -16,7 +16,6 @@ let pausedPidsPath = "\(home)/.claude/ephedrine/paused-pids"   // plain pid list
 let leaseFallback: TimeInterval = 300   // used only if a marker file can't be parsed
 let tickInterval: TimeInterval = 3
 let preSleepWarning: TimeInterval = 10  // grace given after the notification before sleeping
-let usageRefresh: TimeInterval = 180    // how often to refetch Claude usage
 let updateCheckEvery: TimeInterval = 6 * 3600
 let appVersion = Bundle.main.infoDictionary?["CFBundleShortVersionString"] as? String ?? "unknown"
 
@@ -244,6 +243,7 @@ final class AppController: NSObject, NSApplicationDelegate, NSMenuDelegate, UNUs
     var usageFetching = false
     var lastUsageFetch: Date?
     var usageView: UsageView?
+    var usageQuietly = false
     let settingsWindow = SettingsWindowController()
     let hotkeys = HotkeyCenter()                     // global shortcuts (Settings › Shortcuts)
     var menuOpenedAt: TimeInterval?                  // uptimes of the status menu opening and closing
@@ -594,8 +594,10 @@ final class AppController: NSObject, NSApplicationDelegate, NSMenuDelegate, UNUs
         refreshIcon(active: keepAwake, title: title)
 
         // Usage reads the keychain, so not before the setup screen has explained that.
-        if settings.setupDone && (lastUsageFetch == nil || Date().timeIntervalSince(lastUsageFetch!) > usageRefresh) { fetchUsage() }
-        if fullyAwake { askCodexUsage() }
+        if settings.setupDone && claudeUsageDue(lastAsked: lastUsageFetch, menuOpen: menuIsOpen, failed: usageError,
+                                                resets: usageLimits.compactMap(\.resetsAt), now: Date()) { fetchUsage(quietly: true) }
+        if fullyAwake { askCodexUsage(menuOpening: menuIsOpen) }
+        if menuIsOpen { updateUsageView() }   // the marks move with the time, not only with a new answer
         if settings.checkForUpdates && fullyAwake
             && (lastUpdateCheck == nil || Date().timeIntervalSince(lastUpdateCheck!) > updateCheckEvery) { checkForUpdates() }
 
@@ -1384,9 +1386,10 @@ final class AppController: NSObject, NSApplicationDelegate, NSMenuDelegate, UNUs
         if let s = latestRelease?.url, let url = URL(string: s) { NSWorkspace.shared.open(url) }
     }
 
-    func fetchUsage() {
+    /// `quietly`: not asked for by hand, so the header doesn't say "refreshing…" every minute.
+    func fetchUsage(quietly: Bool = false) {
         guard !usageFetching else { return }
-        usageFetching = true
+        usageFetching = true; usageQuietly = quietly
         lastUsageFetch = Date()
         updateUsageView()
         func finish(_ limits: [UsageLimit]?) {
@@ -1449,7 +1452,7 @@ final class AppController: NSObject, NSApplicationDelegate, NSMenuDelegate, UNUs
                                  paceText: pace.map { p in p.nowText + (p.runsOutAt.map { " · at this pace, out by \(clockStr($0))" } ?? "") })
         }
         let status: String
-        if usageFetching { status = "refreshing…" }
+        if usageFetching && !usageQuietly { status = "refreshing…" }
         else if usageError { status = rows.isEmpty ? "" : "couldn't refresh · click to retry" }
         else { status = "click to refresh" }
         uv.update(rows: rows, status: status,
@@ -1821,6 +1824,8 @@ final class AppController: NSObject, NSApplicationDelegate, NSMenuDelegate, UNUs
         menuOpenedAt = ProcessInfo.processInfo.systemUptime
         hotkeys.setSuspended(true, by: "menu")
     }
+
+    var menuIsOpen: Bool { (menuOpenedAt ?? 0) > (menuClosedAt ?? 0) }
 
     func menuDidClose(_ menu: NSMenu) {
         guard menu === statusItem.menu else { return }

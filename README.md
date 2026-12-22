@@ -80,7 +80,7 @@ Sessions show up here after their next prompt, once `ephedrine setup` has put th
 
 ### Usage meter
 
-Your Claude session and weekly limits show in the menu, with an alert at a level you pick, once per limit until it resets. A mark on each bar shows how far through the 5 hours or 7 days you are ("Now: 4 hr 21 min of 5 hr", "Now: day 2 of 7"), so a bar past the mark means you're using it faster than it refills. When you are, the line under it says when you'd run out at that pace.
+Your Claude session and weekly limits show in the menu, with an alert at a level you pick, once per limit until it resets. A mark on each bar shows how far through the 5 hours or 7 days you are ("Now: 4 hr 21 min of 5 hr", "Now: day 2 of 7"), so a bar past the mark means you're using it faster than it refills. When you are, the line under it says when you'd run out at that pace. While the menu is open the marks keep moving and the numbers refresh every minute.
 
 If you use Codex, its limits show below Claude's with the same marks and the same alert. Ephedrine asks the Codex CLI for them (`codex app-server`), when you open the menu and every ten minutes while Codex works. Codex signs in by itself; Ephedrine doesn't see that sign-in. A switch in Settings turns it off.
 
@@ -210,6 +210,8 @@ The same goes for a cmux or hotspot password you saved: after an upgrade Ephedri
 One private API is involved: `SACLockScreenImmediate` (login.framework) locks the screen when the lid closes. If a macOS update removes it, that feature logs an error and everything else carries on. (DisplayServices is only used to put the brightness back if an older version was interrupted while it had dimmed the screen.)
 
 ## Control it from other apps
+
+There's a [Raycast extension](https://www.raycast.com/3xy/ephedrine) with the status, your usage limits, Stay awake and "I'm leaving".
 
 Ephedrine answers `ephedrine://` links, so Raycast, Shortcuts, a script or `open` in Terminal can drive it:
 
