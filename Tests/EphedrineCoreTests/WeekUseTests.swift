@@ -66,6 +66,9 @@ private func near(_ a: Double, _ b: Double) -> Bool { abs(a - b) < 1e-9 }
     #expect(s.name == "Yours")
     let odd = SessionUse(session: "codex-x1", agent: .codex, title: nil, cwd: "/w/a\u{1B}]b", last: day, share: 0.004)
     #expect(odd.resumeCommand == "codex resume x1"); #expect(odd.percent == "under 1%")
+    func reopen(_ cwd: String) -> String { SessionUse(session: "a", agent: .claude, title: nil, cwd: cwd, last: day, share: 1).resumeCommand }
+    #expect(reopen("/w/a\\'; x; '") == "claude --resume a")     // fish would end the quotes there
+    #expect(reopen("-") == "claude --resume a")
     #expect(SessionUse(session: "a", agent: .claude, title: nil, cwd: "/", last: day, share: 0.376).name == "A session")
     #expect(SessionUse(session: "a", agent: .claude, title: nil, cwd: nil, last: day, share: 0.376).percent == "38%")
 }

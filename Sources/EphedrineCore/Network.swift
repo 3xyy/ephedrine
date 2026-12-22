@@ -54,7 +54,7 @@ public func tmuxMarkCommand(_ target: String) -> String {
     let plain = !target.isEmpty && target.unicodeScalars.allSatisfy {
         ("a"..."z").contains($0) || ("A"..."Z").contains($0) || ("0"..."9").contains($0) || "%:._-".unicodeScalars.contains($0)
     }
-    let t = plain ? target : "'" + target.replacingOccurrences(of: "'", with: "'\\''") + "'"
+    let t = plain ? target : shellQuoted(target)
     return "tmux set-option -p -t \(t) \(tmuxMarkOption) on"
 }
 

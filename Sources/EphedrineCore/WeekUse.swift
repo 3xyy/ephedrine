@@ -51,7 +51,9 @@ public struct SessionUse: Equatable, Sendable {
     public var resumeCommand: String {
         let id = session.hasPrefix(agent.markerPrefix) ? String(session.dropFirst(agent.markerPrefix.count)) : session
         // A folder's name is pasted into a terminal, so nothing a terminal would act on.
-        let go = cwd.flatMap { $0.unicodeScalars.contains(where: breaksLine) ? nil : "cd " + shellQuoted($0) + " && " } ?? ""
+        // No backslash either: fish reads one inside single quotes, other shells don't.
+        let plain = cwd.flatMap { c in c.hasPrefix("/") && !c.unicodeScalars.contains { breaksLine($0) || $0 == "\\" } ? c : nil }
+        let go = plain.map { "cd " + shellQuoted($0) + " && " } ?? ""
         return go + (agent == .codex ? "codex resume " : "claude --resume ") + id
     }
 }

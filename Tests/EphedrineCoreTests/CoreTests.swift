@@ -823,6 +823,9 @@ private func stuck(_ w: inout LidSleepWatch, at t: TimeInterval, closed: Bool = 
 @Test func shellQuoting() {
     #expect(shellQuoted("/Users/me/a b") == "'/Users/me/a b'")
     #expect(shellQuoted("it's") == "'it'\\''s'")
+    // An accent right after a quote makes them one character to Swift. The shell still sees the quote.
+    #expect(shellQuoted("a'\u{301}b") == "'a'\\''\u{301}b'")
+    #expect(appleScriptQuoted("a\"\u{301}\\\u{301}") == "\"a\\\"\u{301}\\\\\u{301}\"")
 }
 
 // Claude Code's own API retry phase (~3 min) between the error lines it prints.

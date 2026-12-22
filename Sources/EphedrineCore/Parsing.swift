@@ -56,11 +56,12 @@ public func markerExpiry(contents: String?, mtime: Date?, leaseFallback: TimeInt
 
 /// Quote a string for interpolation inside an AppleScript string literal.
 public func appleScriptQuoted(_ s: String) -> String {
-    "\"" + s.replacingOccurrences(of: "\\", with: "\\\\")
-            .replacingOccurrences(of: "\"", with: "\\\"") + "\""
+    // Literal: without it a quote with a combining accent after it isn't found, and stays as it is.
+    "\"" + s.replacingOccurrences(of: "\\", with: "\\\\", options: .literal)
+            .replacingOccurrences(of: "\"", with: "\\\"", options: .literal) + "\""
 }
 
 /// Single-quote a string for /bin/sh.
 public func shellQuoted(_ s: String) -> String {
-    "'" + s.replacingOccurrences(of: "'", with: "'\\''") + "'"
+    "'" + s.replacingOccurrences(of: "'", with: "'\\''", options: .literal) + "'"   // literal: see above
 }
