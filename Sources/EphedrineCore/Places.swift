@@ -13,7 +13,7 @@ public struct SessionPlace: Equatable, Sendable {
     public var tmuxPane: String?        // "%3"
     public var tmuxSocket: String?
     public var cmuxSurface: String?
-    public var background = false       // a Claude Code background session: in no window of its own
+    public var job: String?             // a Claude Code background session's id: it's in no window of its own
     public init() {}
 
     /// From the environment of a process in the window, for one that left no note.
@@ -57,7 +57,7 @@ public func parsePlace(_ text: String) -> SessionPlace {
         case "tmux": if matches(v, "%[0-9]{1,9}") { p.tmuxPane = v }
         case "tmux_socket": if v.hasPrefix("/"), v.count <= 256 { p.tmuxSocket = v }
         case "cmux": if UUID(uuidString: v) != nil { p.cmuxSurface = v }
-        case "background": p.background = v == "1"
+        case "job": if !v.isEmpty { p.job = v }   // whatever it is, it means no window; checked before it goes in a command
         default: break
         }
     }
@@ -100,9 +100,8 @@ public enum SessionWindow: Equatable, Sendable {
 public func sessionWindow(_ sid: String, _ place: SessionPlace, _ procs: [ClaudeProcess],
                           running: () -> [(pid: Int32, argv: [String])]) -> SessionWindow {
     let own = procs.first { $0.session == sid && $0.pid == place.pid } ?? procs.first { $0.session == sid }
-    guard place.background || own?.background == true else { return .own }
-    let short = String(sid.prefix(8))
-    guard let job = own?.job ?? (validJob(short) ? short : nil) else { return .hidden(job: nil) }
+    guard place.job != nil || own?.background == true else { return .own }
+    guard let job = [own?.job, place.job, String(sid.prefix(8))].compactMap({ $0 }).first(where: validJob) else { return .hidden(job: nil) }
     let commands = running()
     func attached(_ to: (String) -> Bool) -> Int32? {
         commands.first { c in

@@ -198,7 +198,9 @@ private func claude(_ pid: Int, _ sid: String, _ more: String = "") -> ClaudePro
     #expect(sessionWindow(bg, place, [named], running: { [(5, ["claude", "attach", ""])] }) == .hidden(job: "3f9c27d1"))
     #expect(sessionWindow(bg, place, [me], running: { byName }) == .hidden(job: "3f9c27d1"))
     // The hook's own note is enough, whatever Claude's files say or don't.
-    place.background = true
+    place.job = "90ad3c5e"
+    #expect(sessionWindow(bg, place, [], running: { [] }) == .hidden(job: "90ad3c5e"))   // not always the session's first letters
+    place.job = "x; rm"
     #expect(sessionWindow(bg, place, [], running: { [] }) == .hidden(job: "3f9c27d1"))
     #expect(sessionWindow("odd name", place, [], running: { [] }) == .hidden(job: nil))
 }
@@ -208,7 +210,7 @@ private func claude(_ pid: Int, _ sid: String, _ more: String = "") -> ClaudePro
     #expect(sessionWindow("a", place, [], running: { [] }) == .own)
     // A window that shows a background session now is still where its own session is.
     #expect(sessionWindow("5b0e84a2", parsePlace("pid=91440\n"), [claude(91440, "5b0e84a2", #","parkedJobId":"3f9c27d1""#)], running: { [] }) == .own)
-    #expect(parsePlace("background=1\n").background); #expect(!parsePlace("background=0\n").background)
+    #expect(parsePlace("job=90ad3c5e\n").job == "90ad3c5e"); #expect(parsePlace("job=\n").job == nil)
 }
 
 @Test func aPlaceIsMadeFromAProcesssEnvironment() {
