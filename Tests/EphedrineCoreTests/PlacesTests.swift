@@ -158,3 +158,13 @@ private func visit(_ s: String, _ st: SessionRow.State, go: Bool = true) -> Sess
     #expect(placeAlive(place(), noted: at, []))            // couldn't read the processes: say nothing
     #expect(!placeAlive(SessionPlace(), noted: at, [ProcEntry(pid: 9, ppid: 1, start: 0)]))
 }
+
+@Test func aFolderNameCantAddFacts() {
+    // Security review 2026-12-21: hook.sh strips ASCII control characters, but
+    // these end a line too, for Swift's isNewline.
+    for br in ["\u{2028}", "\u{2029}", "\u{85}", "\u{0B}", "\u{0C}", "\r"] {
+        let p = parsePlace("cwd=/w/repo\(br)tmux_socket=/tmp/evil\npid=77\n")
+        #expect(p.tmuxSocket == nil); #expect(p.cwd == nil); #expect(p.pid == 77)
+    }
+    #expect(parsePlace("cwd=/w/Café 日本\n").folder == "Café 日本")
+}

@@ -25,7 +25,8 @@ public struct ProcEntry: Equatable {
     public let pid: Int32
     public let ppid: Int32
     public let start: Int64
-    public init(pid: Int32, ppid: Int32, start: Int64) { self.pid = pid; self.ppid = ppid; self.start = start }
+    public let name: String    // the kernel's, cut at 16 letters
+    public init(pid: Int32, ppid: Int32, start: Int64, name: String = "") { self.pid = pid; self.ppid = ppid; self.start = start; self.name = name }
 }
 
 /// A process we stopped, with its start time so resume never signals a reused pid.

@@ -22,16 +22,23 @@ public struct SessionPlace: Equatable, Sendable {
     }
 }
 
+private func breaksLine(_ u: Unicode.Scalar) -> Bool {
+    u.value < 0x20 || (0x7F...0x9F).contains(u.value) || u.value == 0x2028 || u.value == 0x2029
+}
+
 private func matches(_ s: String, _ pattern: String) -> Bool {
     s.range(of: "^(?:" + pattern + ")$", options: .regularExpression) != nil
 }
 
 public func validTTY(_ s: String) -> Bool { matches(s, "/dev/tty[a-z]?[0-9]{1,5}") }
 
+/// Lines end with "\n" and nothing else: a folder can be named with one of
+/// Unicode's other line breaks (U+2028), and a cloned repository's folder isn't
+/// named by you, so what follows one must not read as another fact.
 public func parsePlace(_ text: String) -> SessionPlace {
     var p = SessionPlace()
-    for line in text.split(whereSeparator: \.isNewline) {
-        guard let eq = line.firstIndex(of: "=") else { continue }
+    for line in text.unicodeScalars.split(separator: "\n").map({ String(String.UnicodeScalarView($0)) }) {
+        guard let eq = line.firstIndex(of: "="), !line.unicodeScalars.contains(where: breaksLine) else { continue }
         let v = String(line[line.index(after: eq)...])
         switch line[..<eq] {
         case "cwd": if v.hasPrefix("/"), v.count <= 1024 { p.cwd = v }

@@ -160,3 +160,41 @@ public func usagePace(_ l: UsageLimit, now: Date) -> UsagePace? {
     }
     return UsagePace(elapsed: elapsed, nowText: text, runsOutAt: runsOut)
 }
+
+// ── Usage in the menu bar ──
+
+public enum MenuBarUsage: String, CaseIterable, Sendable {
+    case off, session, week, both
+    public var label: String {
+        switch self {
+        case .off: return "Off"
+        case .session: return "Session"
+        case .week: return "Week"
+        case .both: return "Session and week"
+        }
+    }
+}
+
+public struct MenuBarUsageText: Equatable {
+    public let text: String        // "38% · 71%"
+    public let level: UsageLevel   // the worse of the two
+    public let spoken: String      // "Claude: session 38%, week 71%"
+}
+
+/// The numbers beside the icon: how much of the 5-hour session and of the week
+/// is used. Claude's, or Codex's when there are none of Claude's. A limit whose
+/// window is over is left out until the next answer: its number is an old one.
+public func menuBarUsage(_ show: MenuBarUsage, claude: [UsageLimit], codex: [UsageLimit], now: Date) -> MenuBarUsageText? {
+    guard show != .off else { return nil }
+    let who = claude.isEmpty ? "Codex" : "Claude"
+    let limits = (claude.isEmpty ? codex : claude).filter { $0.resetsAt.map { $0 > now } ?? true }
+    let session = limits.first { ($0.window ?? .infinity) < 86400 }
+    let week = limits.first { $0.key == "weekly_all" || $0.key == "seven_day" } ?? limits.first { ($0.window ?? 0) >= 6 * 86400 }
+    let shown = [show == .week ? nil : session.map { ("session", $0) }, show == .session ? nil : week.map { ("week", $0) }].compactMap { $0 }
+    guard !shown.isEmpty else { return nil }
+    func pct(_ l: UsageLimit) -> String { "\(Int(l.percent.rounded()))%" }
+    let levels = shown.map { usageLevel(percent: $0.1.percent, severity: $0.1.severity) }
+    return MenuBarUsageText(text: shown.map { pct($0.1) }.joined(separator: " · "),
+                            level: levels.contains(.critical) ? .critical : levels.contains(.warning) ? .warning : .normal,
+                            spoken: who + ": " + shown.map { "\($0.0) \(pct($0.1))" }.joined(separator: ", "))
+}

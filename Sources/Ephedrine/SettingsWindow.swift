@@ -259,6 +259,13 @@ struct GeneralPane: View {
                             }
                         }
                     }
+                    SettingsRow("Usage limits",
+                                subtitle: "How much is used, next to the icon: the 5-hour session, the week, or both. Claude's, or Codex's if you only use that. Orange from 70%, red from 90%.") {
+                        Picker("Usage limits", selection: $settings.menuBarUsage) {
+                            ForEach(MenuBarUsage.allCases, id: \.self) { Text($0.label).tag($0) }
+                        }
+                        .pickerStyle(.menu)
+                    }
                     SettingsNote("Color by state: orange while it keeps the Mac awake, blue during a lid session you started, purple while you're away. Idle stays plain.")
                 }
             }

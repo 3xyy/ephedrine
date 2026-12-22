@@ -41,6 +41,11 @@ private func bringToFront(_ app: NSRunningApplication) {
 /// Shows the session's tmux pane, and says which terminal shows tmux.
 private func showTmuxPane(_ pane: String, socket: String?) -> (tty: String, pid: Int32)? {
     guard let tmux = tmuxPath() else { return nil }
+    // Only a socket of yours: anything else there would be someone else's tmux.
+    if let socket {
+        var st = stat()
+        guard lstat(socket, &st) == 0, st.st_mode & S_IFMT == S_IFSOCK, st.st_uid == getuid() else { return nil }
+    }
     let on = socket.map { ["-S", $0] } ?? []
     guard runTmux(tmux, on + ["select-window", "-t", pane]).status == 0 else { return nil }
     _ = runTmux(tmux, on + ["select-pane", "-t", pane])

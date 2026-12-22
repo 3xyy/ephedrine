@@ -1483,8 +1483,17 @@ final class AppController: NSObject, NSApplicationDelegate, NSMenuDelegate, UNUs
             if awakeIcons[style] == nil { awakeIcons[style] = menuBarAwakeIcon(style: style) }
             btn.image = awakeIcons[style]
         }
-        btn.title = title.isEmpty ? "" : " " + title
-        btn.imagePosition = title.isEmpty ? .imageOnly : .imageLeading
+        let usage = menuBarUsage(settings.menuBarUsage, claude: usageLimits, codex: settings.codexUsage ? codexLimits : [], now: Date())
+        let text = [title, usage?.text ?? ""].filter { !$0.isEmpty }.joined(separator: "  ")
+        btn.title = text.isEmpty ? "" : " " + text
+        if let u = usage, u.level != .normal, let font = btn.font {
+            let s = NSMutableAttributedString(string: btn.title, attributes: [.font: font])   // no color: the bar picks black or white
+            s.addAttribute(.foregroundColor, value: u.level == .critical ? NSColor.systemRed : .systemOrange,
+                           range: NSRange(location: s.length - (u.text as NSString).length, length: (u.text as NSString).length))
+            btn.attributedTitle = s
+        }
+        btn.toolTip = usage?.spoken
+        btn.imagePosition = text.isEmpty ? .imageOnly : .imageLeading
     }
 
     // MARK: menu
@@ -1579,6 +1588,7 @@ final class AppController: NSObject, NSApplicationDelegate, NSMenuDelegate, UNUs
                               tip: "Opens Settings › Claude Code. Until then Ephedrine doesn't watch cmux or type “continue” there.", symbol: "key"))
         }
         addBrowserItems(to: menu)
+        addCaffeinateItem(to: menu)
     }
 
     @objc func openCmuxSettings() { settingsWindow.show(settings: settings, controller: self, pane: .claude) }

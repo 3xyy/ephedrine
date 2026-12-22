@@ -18,7 +18,8 @@ func processSnapshot() -> [ProcEntry] {
         return buf.prefix(len / stride).map { k in
             let t = k.kp_proc.p_un.__p_starttime
             return ProcEntry(pid: k.kp_proc.p_pid, ppid: k.kp_eproc.e_ppid,
-                             start: Int64(t.tv_sec) * 1_000_000 + Int64(t.tv_usec))
+                             start: Int64(t.tv_sec) * 1_000_000 + Int64(t.tv_usec),
+                             name: withUnsafeBytes(of: k.kp_proc.p_comm) { String(decoding: $0.prefix { $0 != 0 }, as: UTF8.self) })
         }
     }
     return []
