@@ -56,6 +56,7 @@ func runCmux(_ cli: String, _ args: [String], password: String, timeout: TimeInt
         // surface; every call names its surface explicitly.
         env = env.filter { !$0.key.hasPrefix("CMUX_") }
         env["CMUX_SOCKET_PASSWORD"] = password
+        env["CMUX_QUIET"] = "1"   // no notice about a renamed command ahead of a real error
     }, timeout: timeout)
     return CmuxRun(status: r.launchFailed ? cmuxLaunchFailed : r.status, out: r.out, err: r.err, timedOut: r.timedOut, timeout: timeout)
 }
