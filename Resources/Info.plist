@@ -15,9 +15,7 @@
 	<key>CFBundlePackageType</key>
 	<string>APPL</string>
 	<key>CFBundleShortVersionString</key>
-	<string>1.3.7</string>
-	<key>CFBundleVersion</key>
-	<string>16</string>
+	<string>1.4.0</string>
 	<key>CFBundleURLTypes</key>
 	<array>
 		<dict>
@@ -29,15 +27,23 @@
 			</array>
 		</dict>
 	</array>
+	<key>CFBundleVersion</key>
+	<string>17</string>
 	<key>LSMinimumSystemVersion</key>
 	<string>14.4</string>
 	<key>LSUIElement</key>
 	<true/>
+	<key>NSAppleEventsUsageDescription</key>
+	<string>Ephedrine reads your Terminal tabs to see whether Claude Code is working, types “continue” when it stops on an error, and shows a session’s tab when you pick it in the menu.</string>
+	<key>NSDesktopFolderUsageDescription</key>
+	<string>Ephedrine shows a file from your sessions in Messages when you click on it.</string>
+	<key>NSDocumentsFolderUsageDescription</key>
+	<string>Ephedrine shows a file from your sessions in Messages when you click on it.</string>
+	<key>NSDownloadsFolderUsageDescription</key>
+	<string>Ephedrine shows a file from your sessions in Messages when you click on it.</string>
 	<key>NSLocationUsageDescription</key>
 	<string>Ephedrine reads Wi-Fi network names to find your iPhone hotspot when Wi-Fi drops. It never reads your location.</string>
 	<key>NSLocationWhenInUseUsageDescription</key>
 	<string>Ephedrine reads Wi-Fi network names to find your iPhone hotspot when Wi-Fi drops. It never reads your location.</string>
-	<key>NSAppleEventsUsageDescription</key>
-	<string>Ephedrine reads your Terminal tabs to see whether Claude Code is working, types “continue” when it stops on an error, and shows a session’s tab when you pick it in the menu.</string>
 </dict>
 </plist>
