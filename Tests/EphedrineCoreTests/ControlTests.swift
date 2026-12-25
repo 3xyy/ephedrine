@@ -14,6 +14,7 @@ private func parse(_ s: String) -> Result<ControlCommand, ControlURLError> { par
     #expect(parse("ephedrine://away/toggle") == .success(.away(.toggle)))
     #expect(parse("ephedrine://keep-awake/off") == .success(.keepAwake(.off)))
     #expect(parse("ephedrine://settings") == .success(.openSettings))
+    #expect(parse("ephedrine://messages") == .success(.openMessages) && parse("ephedrine://messages/x") == .failure(.unknownRoute) && parse("ephedrine://messages?minutes=3") == .failure(.unexpectedQuery))
     #expect(parse("EPHEDRINE://Stay-Awake/OFF") == .success(.stayAwakeOff))       // case doesn't matter
     #expect(parse("ephedrine://stay-awake/?minutes=5") == .success(.stayAwake(minutes: 5)))   // trailing slash
     #expect(parse("ephedrine://stay-awake?minutes=43200") == .success(.stayAwake(minutes: 43200)))

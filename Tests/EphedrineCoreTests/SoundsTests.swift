@@ -182,12 +182,7 @@ private func ask(_ g: inout SoundGate, _ e: SoundEvent = .sessionDone, on: Bool 
 
 // ── Settings ──
 
-private func freshDefaults() -> UserDefaults {
-    let name = "ephedrine-test-\(UUID().uuidString)"
-    let d = UserDefaults(suiteName: name)!
-    d.removePersistentDomain(forName: name)
-    return d
-}
+private func freshDefaults() -> UserDefaults { scratchDefaults() }
 
 @Test func soundSettingsStartOnWithTheDefaults() {
     let s = AppSettings(defaults: freshDefaults())
@@ -206,19 +201,4 @@ private func freshDefaults() -> UserDefaults {
     #expect(again.sound(for: .sessionDone) == "")
     #expect(again.sound(for: .battery) == SoundEvent.battery.defaultSound)
     #expect(!again.soundsOn)
-}
-
-@Test func soundsBannerMentionsQuietHoursOnlyWhenTheyApply() {
-    #expect(!SettingsBanners.sounds(on: true).sentence.contains("quiet hours"))
-    #expect(SettingsBanners.sounds(on: true, quietHours: true).sentence.contains("quiet hours"))
-    // Off is off: nothing to add.
-    #expect(SettingsBanners.sounds(on: false, quietHours: true).sentence == SettingsBanners.sounds(on: false).sentence)
-}
-
-@Test func soundsBannerSaysWhetherTheyAreOn() {
-    let on = SettingsBanners.sounds(on: true)
-    let off = SettingsBanners.sounds(on: false)
-    #expect(on.headline == "Sounds are on")
-    #expect(off.headline == "Sounds are off")
-    #expect(on.sentence != off.sentence && !on.sentence.isEmpty && !off.sentence.isEmpty)
 }

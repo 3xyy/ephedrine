@@ -292,7 +292,7 @@ extension AppController {
             whileClaude: settings.lidWhileClaude, claudeBusy: claudeBusy, lidClosed: closed,
             onBattery: !onACPower(), batteryPercent: battery, batteryFloor: settings.batteryFloor,
             hot: lidTooHot(thermal, limit: settings.lidHeatLimit),
-            closedCap: TimeInterval(settings.lidClosedCapHours * 3600), fullyAwake: fullyAwake, charger: charger, now: Date())
+            closedCap: TimeInterval(settings.lidClosedCap), fullyAwake: fullyAwake, charger: charger, now: Date())
         // Before reading the switch: starting a check-in turns sleep off right away.
         stepCheckIn(closed: closed, guarded: lidGuardActive(lidState, inputs) || batteryStop.stopped, claudeBusy: claudeBusy)
         inputs.checkIn = checkIn.isOpen
@@ -338,9 +338,9 @@ extension AppController {
             }
         }
         if out.capReached {
-            let h = settings.lidClosedCapHours
-            logLine("lid-closed mode stopped: lid shut for \(h)h")
-            lidNotify("Lid-closed mode stopped", "The lid's been shut for \(h == 1 ? "an hour" : "\(h) hours"), so Ephedrine put the Mac to sleep.")
+            let long = spelledTime(settings.lidClosedCap)
+            logLine("lid-closed mode stopped: lid shut for \(long)")
+            lidNotify("Lid-closed mode stopped", "The lid's been shut for \(long), so Ephedrine put the Mac to sleep.")
         }
 
         // Lid shut, nothing holding the Mac awake on purpose, yet it's awake:

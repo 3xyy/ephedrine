@@ -58,9 +58,7 @@ private let ctrlOptCmd = KeyShortcut.control | KeyShortcut.option | KeyShortcut.
 }
 
 @Test func shortcutsAreSavedWithTheSettings() {
-    let name = "ephedrine-test-\(UUID().uuidString)"
-    let d = UserDefaults(suiteName: name)!
-    d.removePersistentDomain(forName: name)
+    let d = scratchDefaults()
     let s = AppSettings(defaults: d)
     #expect(s.shortcuts == ShortcutBindings())
     s.shortcuts.set(nil, for: .openMenu)

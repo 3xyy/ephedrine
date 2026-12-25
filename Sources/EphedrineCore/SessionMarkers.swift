@@ -53,7 +53,16 @@ public struct SessionScan: Equatable, Sendable {
     public var waiting: [String: SessionWait] = [:]   // see also `openWaits`
     public var interrupted: Set<String> = []          // stopped with Esc: over, but not finished
     public var spent: [String] = []                   // files to remove
+    /// Commands still running in the background after a session's turn, and since when. They keep the Mac
+    /// awake (`inBackground`), but the session is done: it's neither live nor working.
+    public var background: [String: [Date]] = [:]
     public init() {}
+
+    /// The sessions whose background commands may keep the Mac awake: for `limit` seconds each, counted from
+    /// when it was first seen (0: not at all, -1: no limit). `isOpen` is only asked where it matters.
+    public func inBackground(limit: Int, now: Date, isOpen: (String) -> Bool) -> [String] {
+        background.filter { $0.value.contains { limit < 0 || now.timeIntervalSince($0) < Double(limit) } }.keys.sorted().filter(isOpen)
+    }
 
     /// Those that still need an answer as far as anyone can tell: what the menu and status.json say.
     public var openWaits: [String: SessionWait] { waiting.filter { !$0.value.maybeAnswered } }
@@ -69,6 +78,8 @@ public struct SessionScan: Equatable, Sendable {
 /// once or twice, the second as long as a tool call's lease.
 private let stoppedFor: TimeInterval = 60
 private let waitFor: TimeInterval = 7200
+/// A background command's mark stays past any limit, or the next turn's end would start its time anew.
+private let backgroundFor: TimeInterval = 30 * 86400
 
 private struct Marker { let rest: String; let expiry: TimeInterval; let written: Date }
 
@@ -102,6 +113,9 @@ public func scanSessions(_ files: [MarkerFile], now: Date, lastInput: Date, last
             let wait = SessionWait(session: sid, since: Date(timeIntervalSince1970: since), kind: kind, folder: folder)
             out.waiting[sid] = kind == .permission && lastTerminalInput > wait.askedAt
                 ? SessionWait(session: sid, since: wait.since, kind: kind, folder: folder, maybeAnswered: true) : wait
+        } else if rest.hasPrefix("bg-") {
+            guard let since = words.first.flatMap(Double.init), epoch - since < backgroundFor else { out.spent.append(f.name); continue }
+            out.background[sid, default: []].append(Date(timeIntervalSince1970: since))
         } else if let e = markerExpiry(contents: f.contents, mtime: f.mtime, leaseFallback: leaseFallback), epoch < e {
             markers[sid, default: []].append(Marker(rest: rest, expiry: e, written: f.mtime ?? now))
         } else {

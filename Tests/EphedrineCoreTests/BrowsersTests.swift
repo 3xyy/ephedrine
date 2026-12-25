@@ -62,7 +62,7 @@ private func procArgs2(argc: Int32, exec: String, args: [String], env: [String] 
     #expect(parseProcArgs2([1, 0, 0, 0] + Array("/bin/x".utf8)) == nil)   // nothing after the exec path
 }
 @Test func browserSettingDefault() {
-    let d = UserDefaults(suiteName: "browsers-test-\(UUID().uuidString)")!
+    let d = scratchDefaults()
     let s = AppSettings(defaults: d)
     #expect(s.browserThrottleWarning)
     s.browserThrottleWarning = false

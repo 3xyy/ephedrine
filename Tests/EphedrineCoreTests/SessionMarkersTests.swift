@@ -157,3 +157,17 @@ private func scan(_ files: [MarkerFile], input ago: Double = 9999, terminal: Dou
     #expect(c.lastInput(idle: 5.4, uptime: 112, now: now + 3612) == now + 6.6)      // an hour's sleep isn't input
     #expect(c.lastInput(idle: 0, uptime: 113, now: now + 3613) == now + 3613)
 }
+
+/// A command an agent left running: the Mac waits for it, but the session is done.
+@Test func aBackgroundCommandHoldsTheMacNotTheSession() {
+    func bg(_ sid: String, _ id: String, ago: Double) -> MarkerFile { f("\(sid)~bg-\(id)", "\(Int(now.timeIntervalSince1970 - ago))", written: ago) }
+    let s = scan([bg("s1", "b1", ago: 7199), bg("s2", "b2", ago: 7200), bg("s2", "b3", ago: 9000), bg("s3", "b4", ago: 10), m("s4", 100)])
+    #expect(Set(s.live.keys) == ["s4"] && s.working == ["s4"] && s.quietEnds.isEmpty)
+    #expect(s.spent.isEmpty)   // past the limit it stays noted, or the next turn's end would start its time anew
+    var asked: [String] = []
+    #expect(s.inBackground(limit: 7200, now: now) { asked.append($0); return $0 != "s3" } == ["s1"] && asked == ["s1", "s3"])   // s3's window is gone
+    #expect(s.inBackground(limit: 0, now: now) { _ in true }.isEmpty)
+    #expect(s.inBackground(limit: -1, now: now) { _ in true } == ["s1", "s2", "s3"])
+    let old = scan([bg("s1", "b1", ago: 31 * 86400), f("s2~bg-b2", "junk")])
+    #expect(old.background.isEmpty && old.spent == ["s1~bg-b1", "s2~bg-b2"])
+}

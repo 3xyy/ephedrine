@@ -96,9 +96,10 @@ func runProcess(_ path: String, _ args: [String], tweakEnv: (inout [String: Stri
         return ProcRun(status: -1, out: "", err: "\(error)", timedOut: false, launchFailed: true)
     }
     if let input, let inPipe {
-        // A short line: it fits the pipe's buffer, so this can't block on a program that isn't reading.
-        try? inPipe.fileHandleForWriting.write(contentsOf: input)
-        try? inPipe.fileHandleForWriting.close()
+        // Apart, since a long text fills the pipe until the program reads it, and one that quit mustn't take us along.
+        let w = inPipe.fileHandleForWriting
+        _ = fcntl(w.fileDescriptor, F_SETNOSIGPIPE, 1)
+        DispatchQueue.global(qos: .userInitiated).async { try? w.write(contentsOf: input); try? w.close() }
     }
     let lock = NSLock()
     var outData = Data(), errData = Data()

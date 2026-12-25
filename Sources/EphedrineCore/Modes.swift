@@ -52,12 +52,6 @@ public enum PowerMode: String, CaseIterable {
 
 public enum AutoContinueMode: String, CaseIterable {
     case off, fast, backoff, persistent
-    public var short: String {
-        switch self {
-        case .off: return "off"; case .fast: return "every 15s, 5 tries"
-        case .backoff: return "slowing down, 8 tries"; case .persistent: return "every 60s, no limit"
-        }
-    }
     public var label: String {
         switch self {
         case .off: return "Off"
@@ -148,6 +142,12 @@ public let continueOutageHold: TimeInterval = 30 * 60
 public func continueRetrying(attempts: [Int], mode: AutoContinueMode, networkDownFor: TimeInterval? = nil) -> Bool {
     if let d = networkDownFor, d >= continueOutageHold { return false }
     return attempts.contains { $0 < mode.maxAttempts }
+}
+
+/// The sessions a retry is still to come in: nobody needs to be told of their errors yet.
+/// `attempts`: per pane or tab, as the scan names them. `sessions`: which session runs there, by the name in small letters.
+public func sessionsRetrying(attempts: [String: Int], mode: AutoContinueMode, sessions: [String: String]) -> Set<String> {
+    Set(attempts.filter { $0.value < mode.maxAttempts }.compactMap { sessions[$0.key.lowercased()] })
 }
 
 /// How the menu bar icon is colored.

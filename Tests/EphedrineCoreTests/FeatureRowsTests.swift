@@ -70,6 +70,7 @@ private func isRow(_ k: FeatureKind, _ text: String, _ tone: RowTone, _ f: (inou
     #expect(isRow(.cmux, "Add its password in Settings to connect", .dim) { $0.cmux = .noPassword })
     #expect(isRow(.cmux, "Password not accepted", .warn) { $0.cmux = .badPassword })
     #expect(isRow(.cmux, "Not connected", .warn) { $0.cmux = .failed })
+    #expect(isRow(.cmux, "Not letting Ephedrine in", .warn) { $0.cmux = .denied })
     #expect(isRow(.cmux, "Set a password in cmux's Automation settings", .dim) { $0.cmux = .noPasswordInCmux })
     #expect(isRow(.cmux, "Not watched", .dim) { $0.cmux = .notWatched })
     #expect(isRow(.cmux, "Saved password can't be read", .warn) { $0.cmux = .unreadablePassword })
@@ -177,7 +178,7 @@ private func cmuxState(installed: Bool = true, running: Bool = true, password: C
     #expect(cmuxState(password: .none, access: .ok) == .noPassword)
     #expect(cmuxState(access: .ok) == .connected(2))
     #expect(cmuxState(access: .badPassword) == .badPassword)
-    #expect(cmuxState(access: .denied) == .failed)
+    #expect(cmuxState(access: .denied) == .denied)
     #expect(cmuxState(access: .failed("socket off")) == .failed)
 }
 
@@ -201,6 +202,8 @@ private func cmuxState(installed: Bool = true, running: Bool = true, password: C
     // Oct 22 to Nov 3: the password was unreadable and only a quiet row said so.
     #expect(cmuxMenuWarning(cmuxState(password: .unreadable(-25293))) == "Not watching cmux: the saved password can't be read")
     #expect(cmuxMenuWarning(cmuxState(access: .badPassword)) == "Not watching cmux: its password wasn't accepted")
+    // 2026-12-23: cmux let nobody in for 7 hours and the menu said nothing.
+    #expect(cmuxMenuWarning(cmuxState(access: .denied)) == "Not watching cmux: it isn't letting Ephedrine in")
     // Nothing for the owner to fix: no warning.
     #expect(cmuxMenuWarning(cmuxState(running: false, password: .unreadable(-25293))) == nil)   // cmux closed
     #expect(cmuxMenuWarning(cmuxState(installed: false)) == nil)

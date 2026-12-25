@@ -136,3 +136,9 @@ import Testing
     _ = a.busy(codex(0), uptime: 0, skip: [])
     #expect(a.busy(codex(1), uptime: 30, skip: []) == [.codex])
 }
+
+@Test func theLogNamesASessionByItsOwnId() {
+    #expect(shortSessionID("0a1b2c3d-1111-4222-8333-444455556666") == "0a1b2c3d")
+    #expect(shortSessionID("codex-0e1f2a3b-1111-4222-8333-444455556666") == "0e1f2a3b")
+    #expect(shortSessionID("opencode-ses_0a0b0c0dffeeZZ") == "ses_0a0b0c0d")
+}

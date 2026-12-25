@@ -108,9 +108,7 @@ import Foundation
 }
 
 @Test func quietSettingsStartOffAndAreRemembered() {
-    let name = "ephedrine-test-\(UUID().uuidString)"
-    let d = UserDefaults(suiteName: name)!
-    d.removePersistentDomain(forName: name)
+    let d = scratchDefaults()
     let s = AppSettings(defaults: d)
     #expect(!s.soundsQuietOn && s.soundsQuietFrom == 23 * 60 && s.soundsQuietTo == 8 * 60)
     #expect(!s.keepPasswordsAcrossUpdates)

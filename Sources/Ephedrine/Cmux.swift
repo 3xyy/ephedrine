@@ -50,14 +50,14 @@ struct CmuxRun { let status: Int32; let out: String; let err: String; let timedO
 /// Run the cmux CLI with the password in its environment, never waiting more
 /// than `timeout` for it (plus a second or two to stop it). A stalled cmux
 /// must not hold up the scan, which also serves Terminal.
-func runCmux(_ cli: String, _ args: [String], password: String, timeout: TimeInterval = 5) -> CmuxRun {
+func runCmux(_ cli: String, _ args: [String], password: String, input: Data? = nil, timeout: TimeInterval = 5) -> CmuxRun {
     let r = runProcess(cli, args, tweakEnv: { env in
         // Inherited CMUX_* variables could point it at another socket or a default
         // surface; every call names its surface explicitly.
         env = env.filter { !$0.key.hasPrefix("CMUX_") }
         env["CMUX_SOCKET_PASSWORD"] = password
         env["CMUX_QUIET"] = "1"   // no notice about a renamed command ahead of a real error
-    }, timeout: timeout)
+    }, input: input, timeout: timeout)
     return CmuxRun(status: r.launchFailed ? cmuxLaunchFailed : r.status, out: r.out, err: r.err, timedOut: r.timedOut, timeout: timeout)
 }
 
@@ -203,7 +203,7 @@ extension AppController {
             if case .unreadable(let s) = saved {
                 noteCmux("cmux: couldn't read the saved password (OSStatus \(s)), so not reading it")
             } else {
-                noteCmux("cmux: running, but no password saved in Settings › Agents, so not reading it")
+                noteCmux("cmux: running, but no password saved in Settings › Connections, so not reading it")
             }
             return ([], nothing)
         }
@@ -230,8 +230,8 @@ extension AppController {
             if drop {
                 // A cmux that keeps stalling is unreadable until it fully answers
                 // again: no panes from it, so nothing it half-read starts over.
-                if first { logLine("cmux: \(CmuxStalls.limit) scans in a row without a full answer, dropping its retry and limit state") }
-                forgetCmuxTabs()
+                if first { logLine("cmux: \(CmuxStalls.limit) scans in a row without a full answer, dropping its retries") }
+                forgetCmuxTabs(stalled: true)
                 return ([], nothing)
             }
         }
@@ -273,10 +273,10 @@ extension AppController {
     }
 
     /// Drop every cmux pane's retry, limit, log and typing state (continueQueue).
-    func forgetCmuxTabs() {
+    func forgetCmuxTabs(stalled: Bool = false) {
         let isCmux: (String) -> Bool = { $0.hasPrefix(cmuxKeyPrefix) }
         if continueStates.keys.contains(where: isCmux) { continueStates = continueStates.filter { !isCmux($0.key) } }
-        if limitEpisodes.keys.contains(where: isCmux) { limitEpisodes = limitEpisodes.filter { !isCmux($0.key) } }
+        forgetCmuxLimits(keepKnown: stalled)
         if errorSkipLogged.keys.contains(where: isCmux) { errorSkipLogged = errorSkipLogged.filter { !isCmux($0.key) } }
         cmuxScan.textAtSend.removeAll()
         cmuxScan.stuck.removeAll()
@@ -377,7 +377,7 @@ extension AppController {
                                    watched: terminalScanOn)
     }
 
-    /// The cmux line in Settings › Agents.
+    /// The cmux line in Settings › Connections.
     var cmuxStatus: String {
         cmuxStatusText(installed: cmuxSeen.installed, running: runningCmuxCLI() != nil,
                        password: cmuxSeen.password, access: cmuxSeen.access, panes: cmuxSeen.panes)

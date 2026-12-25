@@ -251,7 +251,7 @@ private let cmuxTreeSample = """
     #expect(line(password: .unreadable(-25293), .ok, panes: 2) == "Couldn't read the saved password (OSStatus -25293)")
     #expect(line(running: false, .ok, panes: 2) == "Password saved. Connects when cmux is open")
     #expect(line(nil) == "Checking…")
-    #expect(line(.denied) == notConnected)
+    #expect(line(.denied) == cmuxDeniedText && cmuxDeniedText.contains("choose Password again"))
     #expect(line(.needsPassword) == notConnected)
     #expect(line(.badPassword) == "Password not accepted")
     #expect(line(.notInstalled) == "Not installed")
@@ -429,12 +429,15 @@ private let errorAtPrompt = """
     #expect(!cmuxLiveTailShows(.apiError, in: errorAtPrompt + "\n│ Allow this?   │\n│ › 1. Yes      │\n│   2. No       │"))
     #expect(!cmuxLiveTailShows(.apiError, in: ""))
     // After a reset: the limit text and a plain prompt below it.
-    #expect(cmuxLiveTailShows(.limitReset, in: limitHeader + "\n" + idlePrompt))
-    #expect(!cmuxLiveTailShows(.limitReset, in: idlePrompt))            // limit text gone: someone moved on
-    #expect(!cmuxLiveTailShows(.limitReset, in: limitMenuLive))         // the menu is still open
-    #expect(!cmuxLiveTailShows(.limitReset, in: limitHeader + "\n" + permissionDialog))
+    #expect(cmuxLiveTailShows(.limitReset(chatStopped: false), in: limitHeader + "\n" + idlePrompt))
+    #expect(!cmuxLiveTailShows(.limitReset(chatStopped: false), in: idlePrompt))   // limit text gone, and no transcript to ask
+    #expect(cmuxLiveTailShows(.limitReset(chatStopped: true), in: idlePrompt))     // the transcript says it still stands still
+    for known in [true, false] {
+        #expect(!cmuxLiveTailShows(.limitReset(chatStopped: known), in: limitMenuLive))         // the menu is still open
+        #expect(!cmuxLiveTailShows(.limitReset(chatStopped: known), in: limitHeader + "\n" + permissionDialog))
+    }
     #expect(cmuxLiveTrigger(.apiError).purpose == .continuePrompt)
-    #expect(cmuxLiveTrigger(.limitReset).purpose == .continuePrompt)
+    #expect(cmuxLiveTrigger(.limitReset(chatStopped: true)).purpose == .continuePrompt)
 }
 
 private func cmuxLiveTrigger(_ t: CmuxLiveTrigger) -> CmuxLiveTrigger { t }

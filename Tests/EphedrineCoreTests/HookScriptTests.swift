@@ -219,6 +219,26 @@ private func expiryWord(_ home: String, _ marker: String) -> Double {
     }
 }
 
+// 2026-12-24, Claude Code 2.1.358: about half a second after Stop a helper of its own ends too. It has no type
+// and never started, and it made every finished chat count as working for 5 more minutes.
+@Test func claudeCodesOwnHelperDoesntReviveAFinishedTurn() {
+    let home = scratchHome()
+    func helper() { hook(home, ["busy", "300"], #"{"session_id":"s1","agent_id":"h1","agent_type":"","hook_event_name":"SubagentStop"}"#) }
+    hook(home, ["busy", "300"], #"{"session_id":"s1","hook_event_name":"UserPromptSubmit"}"#)
+    hook(home, ["idle"], #"{"session_id":"s1","hook_event_name":"Stop"}"#)
+    helper()
+    #expect(markers(home).isEmpty)
+    // While a real one is still at it, and while something is asked, it changes nothing either.
+    hook(home, ["busy", "1800"], #"{"session_id":"s1","hook_event_name":"SubagentStart","agent_id":"a1","agent_type":"Explore"}"#)
+    hook(home, ["wait"], #"{"session_id":"s1","hook_event_name":"Notification","notification_type":"permission_prompt"}"#)
+    helper()
+    #expect(markers(home) == ["s1~agent-a1", "s1~wait"])
+    // One whose start was so long ago that its marker is gone still counts: Claude goes on with its report.
+    hook(home, ["idle"], #"{"session_id":"s1","hook_event_name":"SessionEnd"}"#)
+    hook(home, ["busy", "300"], #"{"session_id":"s1","agent_id":"a2","agent_type":"Explore","hook_event_name":"SubagentStop"}"#)
+    #expect(markers(home) == ["s1"])
+}
+
 @Test func aCallReportedAfterEscDoesntReviveTheTurn() {
     let home = scratchHome()
     hook(home, ["busy", "7200"], #"{"session_id":"s1","hook_event_name":"PreToolUse","tool_name":"Bash","tool_use_id":"t1"}"#)
@@ -314,4 +334,180 @@ private func age(_ home: String, _ sid: String) {
     hook(home, ["busy", "300"], #"{"hook_event_name":"UserPromptSubmit","cwd":"/a/one"}"#)
     hook(home, ["busy", "300", "codex"], #"{"hook_event_name":"UserPromptSubmit","cwd":"/a/one"}"#)
     #expect(((try? FileManager.default.contentsOfDirectory(atPath: home + "/.claude/ephedrine/places")) ?? []).isEmpty)
+}
+
+// ── Stopping at a usage level (UsagePause) ──
+
+/// The hook's answer, for the events that can have one.
+private func answer(_ home: String, _ args: [String], _ json: String) -> [String: Any]? {
+    let p = Process(), input = Pipe(), output = Pipe()
+    p.executableURL = URL(fileURLWithPath: "/bin/sh")
+    p.arguments = [hookScript] + args
+    p.environment = ["HOME": home, "PATH": "/usr/bin:/bin"]
+    p.standardInput = input; p.standardOutput = output; p.standardError = FileHandle.nullDevice
+    guard (try? p.run()) != nil else { return nil }
+    input.fileHandleForWriting.write(Data(json.utf8))
+    try? input.fileHandleForWriting.close()
+    let out = output.fileHandleForReading.readDataToEndOfFile()
+    p.waitUntilExit()
+    return out.isEmpty ? nil : (try? JSONSerialization.jsonObject(with: out)) as? [String: Any] ?? ["broken": String(decoding: out, as: UTF8.self)]
+}
+
+private func pause(_ home: String, _ agent: String = "claude", since: Date = Date(), written: Date = Date()) {
+    let dir = home + "/.claude/ephedrine/pause"
+    try? FileManager.default.createDirectory(atPath: dir, withIntermediateDirectories: true)
+    let r = UsagePauseReason(window: .session, percent: 91, resetsAt: Date() + 3600)
+    try? usagePauseFile(since: since, note: usagePauseNote(r, agent: agent == "codex" ? .codex : .claude), now: written)
+        .write(toFile: dir + "/" + agent, atomically: true, encoding: .utf8)
+}
+
+private func stopped(_ home: String) -> [String] {
+    ((try? FileManager.default.contentsOfDirectory(atPath: home + "/.claude/ephedrine/pause/stopped")) ?? []).sorted()
+}
+
+private let ran = #"{"session_id":"s1","hook_event_name":"PostToolUse","tool_use_id":"t1","tool_name":"Bash"}"#
+private func said(_ prompt: String, _ sid: String = "s1") -> String { #"{"session_id":"\#(sid)","hook_event_name":"UserPromptSubmit","prompt":"\#(prompt)"}"# }
+
+@Test func aPauseStopsClaudeAfterTheCallThatRan() {
+    let home = scratchHome()
+    #expect(answer(home, ["busy", "300"], ran) == nil)   // no pause: not a word
+    pause(home)
+    hook(home, ["busy", "300"], said("go"))
+    #expect(answer(home, ["busy", "7200"], #"{"session_id":"s1","hook_event_name":"PreToolUse","tool_use_id":"t1","tool_name":"Bash"}"#) == nil)
+    #expect(stopped(home).isEmpty)
+    let a = answer(home, ["busy", "300"], ran)
+    #expect(a?["continue"] as? Bool == false)
+    #expect((a?["stopReason"] as? String)?.hasPrefix("Paused by Ephedrine: the 5-hour limit is at 91%") == true)
+    #expect(stopped(home) == ["s1"])
+    #expect(markers(home) == ["s1~stopped"])   // over, and not "finished": no Stop comes after this
+    #expect(answer(home, ["busy", "300"], ran.replacingOccurrences(of: "PostToolUse", with: "PostToolUseFailure"))?["continue"] as? Bool == false)
+}
+
+@Test func aPauseStopsASubagentAndThenItsParent() {
+    let home = scratchHome()
+    hook(home, ["busy", "1800"], #"{"session_id":"s1","hook_event_name":"SubagentStart","agent_id":"a1"}"#)
+    hook(home, ["busy", "7200"], #"{"session_id":"s1","hook_event_name":"PreToolUse","tool_use_id":"parent","tool_name":"Agent"}"#)
+    pause(home)
+    let sub = answer(home, ["busy", "300"], #"{"session_id":"s1","hook_event_name":"PostToolUse","tool_use_id":"t9","agent_id":"a1","tool_name":"Bash"}"#)
+    #expect(sub?["continue"] as? Bool == false)
+    #expect(markers(home) == ["s1", "s1~parent"])   // the subagent's are gone, its parent still works
+    #expect(answer(home, ["busy", "300"], ran.replacingOccurrences(of: "t1", with: "parent"))?["continue"] as? Bool == false)
+    #expect(markers(home) == ["s1~stopped"])
+}
+
+@Test func yourNextMessageGoesOnForTheRestOfThePause() {
+    let home = scratchHome(), began = Date() - 60
+    pause(home, since: began)
+    _ = answer(home, ["busy", "300"], ran)
+    for byItself in ["<task-notification>a command is done</task-notification>", "<agent-message from=\\\"a11c\\\">\\n[Subagent hand-back]</agent-message>"] {
+        hook(home, ["busy", "300"], said(byItself))   // not you
+        #expect(stopped(home) == ["s1"], "\(byItself)")
+    }
+    #expect(answer(home, ["busy", "300"], ran) != nil)
+    hook(home, ["busy", "300"], said("go on"))
+    #expect(stopped(home).isEmpty)
+    #expect(answer(home, ["busy", "300"], ran) == nil)
+    #expect(answer(home, ["busy", "300"], ran.replacingOccurrences(of: "s1", with: "s2")) != nil)   // only there
+    pause(home, since: began + 30)
+    #expect(answer(home, ["busy", "300"], ran) != nil)   // the next pause is another one
+    hook(home, ["idle"], #"{"session_id":"s1","hook_event_name":"SessionEnd"}"#)
+    #expect(stopped(home) == ["s2"])
+}
+
+@Test func aPauseNobodyRenewsRunsOut() {
+    let home = scratchHome()
+    pause(home, written: Date() - usagePauseLease - 5)
+    #expect(answer(home, ["busy", "300"], ran) == nil && stopped(home).isEmpty)
+    for bad in ["", "x\n1\nhi\n", "\n\n\n"] {
+        try? bad.write(toFile: home + "/.claude/ephedrine/pause/claude", atomically: true, encoding: .utf8)
+        #expect(answer(home, ["busy", "300"], ran) == nil, "\(bad.debugDescription)")
+    }
+}
+
+@Test func codexIsRefusedItsNextCall() {
+    let home = scratchHome()
+    pause(home)   // Claude's limit isn't Codex's
+    let call = #"{"session_id":"019b","hook_event_name":"PreToolUse","tool_use_id":"c1","tool_name":"shell"}"#
+    #expect(answer(home, ["busy", "7200", "codex"], call) == nil)
+    hook(home, ["idle", "codex"], #"{"session_id":"019b","hook_event_name":"Stop"}"#)
+    pause(home, "codex")
+    hook(home, ["busy", "300", "codex"], #"{"session_id":"019b","hook_event_name":"UserPromptSubmit"}"#)
+    #expect(answer(home, ["busy", "300", "codex"], call.replacingOccurrences(of: "PreToolUse", with: "PostToolUse")) == nil)
+    let out = answer(home, ["busy", "7200", "codex"], call)?["hookSpecificOutput"] as? [String: String]
+    #expect(out?["hookEventName"] == "PreToolUse" && out?["permissionDecision"] == "deny")
+    #expect(out?["permissionDecisionReason"]?.contains("End your turn now") == true)
+    #expect(stopped(home) == ["codex-019b"])
+    // The call never ran, so nothing would remove its mark; the turn goes on until Codex ends it.
+    #expect(markers(home) == ["codex-019b"])
+}
+
+// 2026-12-24 06:56: a session's turn had ended with a test run still going in the
+// background. It counted as finished, and Ephedrine slept the Mac on it.
+private func stop(_ home: String, _ sid: String, tasks: String?, said: String = "started") {
+    hook(home, ["idle"], #"{"session_id":"\#(sid)","hook_event_name":"Stop","last_assistant_message":"\#(said)""# + (tasks.map { #","background_tasks":[\#($0)],"session_crons":[]"# } ?? "") + "}")
+}
+private func task(_ id: String, _ type: String = "shell") -> String { #"{"id":"\#(id)","type":"\#(type)","status":"running","description":"Run the tests","command":"make test"}"# }
+private func noted(_ home: String, _ marker: String) -> String? { try? String(contentsOfFile: home + "/.claude/ephedrine/sessions/" + marker, encoding: .utf8) }
+
+@Test func aCommandStillRunningIsNotedAsTheTurnEnds() throws {
+    let home = scratchHome()
+    hook(home, ["busy", "300"], #"{"session_id":"s1","hook_event_name":"UserPromptSubmit"}"#)
+    stop(home, "s1", tasks: [task("b1"), task("a1", "subagent"), task("m1", "monitor"), task("c1", "cloud session")].joined(separator: ","))
+    #expect(markers(home) == ["s1~bg-b1", "s1~bg-m1"])
+    let at = try #require(noted(home, "s1~bg-b1").flatMap { Double($0.trimmingCharacters(in: .whitespacesAndNewlines)) })   // the time, and nothing of the command
+    #expect(abs(at - Date().timeIntervalSince1970) < 30)
+}
+/// Otherwise a server would get the whole limit again after every turn.
+@Test func aCommandKeepsItsFirstTimeOverTheNextTurns() throws {
+    let home = scratchHome()
+    stop(home, "s1", tasks: task("b1"))
+    try "1000\n".write(toFile: home + "/.claude/ephedrine/sessions/s1~bg-b1", atomically: true, encoding: .utf8)
+    hook(home, ["busy", "300"], #"{"session_id":"s1","hook_event_name":"UserPromptSubmit"}"#)
+    stop(home, "s1", tasks: task("b1") + "," + task("b11"))
+    #expect(markers(home) == ["s1~bg-b1", "s1~bg-b11"])
+    #expect(noted(home, "s1~bg-b1") == "1000\n")
+}
+@Test func aCommandThatEndedIsForgotten() {
+    let home = scratchHome()
+    stop(home, "s1", tasks: task("b1") + "," + task("b11")); stop(home, "s2", tasks: task("b1"))
+    stop(home, "s1", tasks: task("b11"))
+    #expect(markers(home) == ["s1~bg-b11", "s2~bg-b1"])
+    stop(home, "s1", tasks: "")
+    #expect(markers(home) == ["s2~bg-b1"])
+    hook(home, ["idle"], #"{"session_id":"s2","hook_event_name":"SessionEnd"}"#)
+    #expect(markers(home).isEmpty)
+}
+/// An older Claude Code says nothing about them, and Esc doesn't stop them.
+@Test func withoutAListTheCommandsStayNoted() {
+    let home = scratchHome()
+    stop(home, "s1", tasks: task("b1"))
+    stop(home, "s1", tasks: nil)
+    #expect(markers(home) == ["s1~bg-b1"])
+    hook(home, ["idle"], #"{"session_id":"s1","hook_event_name":"Interrupt"}"#)
+    #expect(markers(home) == ["s1~bg-b1", "s1~stopped"])
+}
+/// plutil refuses the whole event over half an emoji in the answer.
+@Test func aCommandIsNotedWherePlutilCantReadTheEvent() {
+    let home = scratchHome(), odd = #"\ud83d and \"background_tasks\":[{\"id\":\"no\",\"type\":\"shell\"}]"#
+    stop(home, "s1", tasks: task("b1") + "," + task("a1", "subagent"), said: odd)
+    #expect(markers(home) == ["s1~bg-b1"])
+    stop(home, "s1", tasks: nil, said: odd)
+    #expect(markers(home) == ["s1~bg-b1"])
+    stop(home, "s1", tasks: "", said: odd)
+    #expect(markers(home).isEmpty)
+}
+
+/// One that looks up web pages fires neither SubagentStart nor SubagentStop (recorded 2026-12-24).
+@Test func aLookupAgentIsDoneOnceItsReportIsHandedOver() {
+    let home = scratchHome()
+    func agent(_ action: [String], _ event: String, _ tool: String, _ id: String, _ call: String) {
+        hook(home, action, #"{"session_id":"s1","agent_id":"\#(id)","agent_type":"web-fetch","hook_event_name":"\#(event)","tool_name":"\#(tool)","tool_use_id":"\#(call)"}"#)
+    }
+    hook(home, ["busy", "7200"], #"{"session_id":"s1","hook_event_name":"PreToolUse","tool_name":"Agent","tool_use_id":"t1"}"#)
+    for id in ["a1", "a2"] { agent(["busy", "7200"], "PreToolUse", "WebFetch", id, "w" + id); agent(["busy", "300"], "PostToolUse", "WebFetch", id, "w" + id) }
+    #expect(markers(home).isSuperset(of: ["s1~t1", "s1~agent-a1", "s1~agent-a2"]))
+    agent(["busy", "7200"], "PreToolUse", "SubagentHandback", "a1", "h1")
+    #expect(markers(home).contains("s1~agent-a1"))   // not yet
+    agent(["busy", "300"], "PostToolUse", "SubagentHandback", "a1", "h1")
+    #expect(markers(home).contains("s1~t1") && !markers(home).contains("s1~agent-a1") && markers(home).contains("s1~agent-a2"))
 }

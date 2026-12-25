@@ -58,6 +58,7 @@ func nudgeTmux(targets: [String], pressEnter: Bool, backAt: Date = Date(), canTy
                 let enter = runTmux(tmux, ["send-keys", "-t", pane, "Enter"])
                 guard enter.status == 0 else { skip("typed continue but not Enter: " + tmuxWhy(enter)); continue }
             }
+            MessagesFeed.shared.typedContinue()
             logLine("tmux nudge: typed continue into \(target) (\(pane))")
         }
     }

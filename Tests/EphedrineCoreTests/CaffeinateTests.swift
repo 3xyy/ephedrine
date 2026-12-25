@@ -60,9 +60,7 @@ private func limit(_ key: String, _ pct: Double, resets: TimeInterval? = 3600, w
 }
 
 @Test func theMenuBarNumbersStartOff() {
-    let name = "mbu-\(UUID().uuidString)"
-    let d = UserDefaults(suiteName: name)!
-    defer { d.removePersistentDomain(forName: name) }
+    let d = scratchDefaults()
     let s = AppSettings(defaults: d)
     #expect(s.menuBarUsage == .off)
     s.menuBarUsage = .both

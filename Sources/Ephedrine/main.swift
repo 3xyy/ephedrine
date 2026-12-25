@@ -31,18 +31,24 @@ final class AppController: NSObject, NSApplicationDelegate, NSMenuDelegate, UNUs
     let settings = AppSettings(defaults: .standard)
     var autoContinue: Bool { settings.autoContinueMode != .off }
     /// Something reads Terminal and cmux every few ticks: retries, limit waits or the busy check.
-    var terminalScanOn: Bool { autoContinue || settings.autoResumeLimit || settings.keepAwakeClaudeWorking }
+    var terminalScanOn: Bool { autoContinue || settings.autoResumeLimit || settings.keepAwakeClaudeWorking || usagePauseOn || !toContinue.isEmpty }
 
     var manualKeepAwake = false
     var claudeWorkingCached = false
     var limitResumeAts: [Date] = []                 // scheduled usage-limit resumes (from the terminal scan)
-    var limitUnhandledAts: [Date] = []              // those among them not typed or given up on yet
+    var limitUnhandledAts: [Date] = []              // those among them not typed yet
+    var limitWaits: [LimitWait] = []                // the same chats, for the menu
     var limitWake = LimitWake()                     // wakes a napping Mac for a resume it slept into
     var limitWakeID = IOPMAssertionID(0)            // the "user is active" request that makes that nap a full wake
     var limitWakeSkipNoted: Date?                   // the due resume already logged as not getting a wake
+    var pauseResumeAts: [Date] = []                 // when sessions paused at a usage level go on (UsagePause.swift)
+    /// Every reset the Mac is kept awake for: Claude Code's own limit waits, and Ephedrine's pauses.
+    var resumeAts: [Date] { (settings.autoResumeLimit ? limitResumeAts : []) + pauseResumeAts }
     /// A usage-limit wait is keeping the Mac awake (on battery only within an hour of the reset).
-    var limitWaitPending: Bool { limitWaitHolds(resumeAts: limitResumeAts, now: Date(), onBattery: !onACPower()) }
+    var limitWaitPending: Bool { limitWaitHolds(resumeAts: resumeAts, now: Date(), onBattery: !onACPower()) }
     var retryPending = false                        // an auto-continue retry is scheduled
+    var retryingSessions: Set<String> = []          // the sessions it's scheduled in
+    var gaveUpAt: [String: Date] = [:]              // session → when it was told that Ephedrine gave up there
 
     // lid-closed mode (LidMode.swift)
     var lidSetupOK = false                          // sudoers rule installed
@@ -102,6 +108,7 @@ final class AppController: NSObject, NSApplicationDelegate, NSMenuDelegate, UNUs
     // continueQueue-confined state (only touched on continueQueue)
     var continueStates: [String: AutoContinueState] = [:]
     var limitEpisodes: [String: LimitEpisode] = [:]
+    let limitTranscripts = LimitTranscripts()       // continueQueue only
     var lastTabCount = -1
     var lastWorkingSeen = false
     var terminalTabsSeen = -1                 // main-thread copy of the last scan's tab count (-1 = not yet)
@@ -157,6 +164,9 @@ final class AppController: NSObject, NSApplicationDelegate, NSMenuDelegate, UNUs
         let networkDown: Bool     // no network path: a "continue" would only fail (continueDue)
         let networkBackAt: Date?  // when the last outage ended
         let networkDownSince: Date?   // the outage going on now
+        let claudePaused: Bool    // at a usage level (UsagePause): no "continue" for errors either
+        let toContinue: [PausedSession]   // sessions such a pause stopped, to go on now
+        let sessionReset: Date?   // when the 5-hour limit resets, by the usage numbers
     }
 
     let detectors: [Detector] = [
@@ -184,6 +194,7 @@ final class AppController: NSObject, NSApplicationDelegate, NSMenuDelegate, UNUs
     var sessionWatch = SessionWatch()               // which Claude session just finished, for its sound
     var soundGate = SoundGate()
     let soundPlayer = SoundPlayer()
+    var backgroundHolding = false                   // a command an agent left running keeps the Mac awake
     var extraActiveHolding = false                  // a detector is active and still within its hour on battery
     var detectorCap = DetectorBatteryCap()
     var detectorCapLogged = false
@@ -196,6 +207,7 @@ final class AppController: NSObject, NSApplicationDelegate, NSMenuDelegate, UNUs
     var sessionTitles: [String: (path: String, size: UInt64, title: String?)] = [:]   // Sessions.swift
     var lastVisited: String?          // the session the shortcut or the menu went to last
     var shownWaits: Set<String> = []
+    var commandNotices = CommandNotices()  // which commands for you were announced
     var inputClock = InputClock()
     var lastInputAt = Date.distantPast, lastTerminalInputAt = Date.distantPast
     var pendingLinks: [(url: URL, from: String)]? = []   // links that started Ephedrine, until it's set up (then nil)
@@ -237,6 +249,19 @@ final class AppController: NSObject, NSApplicationDelegate, NSMenuDelegate, UNUs
             }
         }
     }
+    /// Each agent's pause at a usage level, by its name, kept across launches (UsagePause.swift).
+    var usagePauses: [String: UsagePause] = {
+        guard let d = UserDefaults.standard.data(forKey: "usagePauseState"),
+              let p = try? JSONDecoder().decode([String: UsagePause].self, from: d) else { return [:] }
+        return p
+    }() {
+        didSet {
+            if usagePauses != oldValue, let d = try? JSONEncoder().encode(usagePauses) { UserDefaults.standard.set(d, forKey: "usagePauseState") }
+        }
+    }
+    var pauseWritten: [String: Date] = [:]           // when the hook's file was last written
+    var stoppedNow: [String] = []                    // sessions the hook stopped
+    var toContinue: [PausedSession] = []
     var cmuxPasswordNotice = UnreadableNotice()      // main thread
     var networkBackAt: Date?                         // main thread: the last outage's end (ScanFlags)
     var usageError = false
@@ -245,16 +270,15 @@ final class AppController: NSObject, NSApplicationDelegate, NSMenuDelegate, UNUs
     var usageView: UsageView?
     var usageQuietly = false
     let settingsWindow = SettingsWindowController()
-    let hotkeys = HotkeyCenter()                     // global shortcuts (Settings › Shortcuts)
+    let messagesWindow = MessagesWindowController()
+    var messagesLine: String?                        // "2 wait for you, 3 new", for the menu
+    var messagesTickAt = Date.distantPast
+    let hotkeys = HotkeyCenter()                     // global shortcuts (Settings › Menu and shortcuts)
     var menuOpenedAt: TimeInterval?                  // uptimes of the status menu opening and closing
     var menuClosedAt: TimeInterval?
     let setupWindow = SetupWindowController()
     var iconActive = false                          // last `active` refreshIcon saw (the status card picks its glyph from it)
     var awakeIcons: [MenuBarIconStyle: NSImage] = [:]   // made once per style; refreshIcon runs every tick
-
-    let graceChoices: [(secs: Int, long: String)] = [
-        (15, "15 seconds"), (30, "30 seconds"), (60, "1 minute"), (120, "2 minutes"), (300, "5 minutes")
-    ]
 
     // MARK: lifecycle
 
@@ -333,6 +357,7 @@ final class AppController: NSObject, NSApplicationDelegate, NSMenuDelegate, UNUs
 
     func applicationWillTerminate(_ note: Notification) {
         awake.apply(system: false, display: false)
+        removePauseFiles()
         resumeClaude("quitting")   // resumeApps leaves Claude's processes alone
         if awayMode || lidPaused || !pausedProcesses.isEmpty { resumeApps(); restoreBrightness() }   // never leave apps (or Docker) frozen
         clearAwayState()
@@ -408,6 +433,7 @@ final class AppController: NSObject, NSApplicationDelegate, NSMenuDelegate, UNUs
 
     func evaluate() {
         refreshDisplaySleepIfStale()
+        messagesTick()
 
         let full = systemFullyAwake(fallback: !systemSleeping)
         if full && !fullyAwake { lastFullWake = Date() }
@@ -468,6 +494,7 @@ final class AppController: NSObject, NSApplicationDelegate, NSMenuDelegate, UNUs
         let live = sessions.live
         let busy = !live.isEmpty
         tellWhoWaits(sessions.waiting)
+        stepUsagePause()
         if live.keys.contains(where: { agentForSession($0) == .codex }) { codexWorkedSince = true }
         if let finished = sessionWatch.step(live: live, quiet: sessions.quietEnds, now: Date()) {
             playSound(doneEvent(finished, allDoneSound: settings.sound(for: .allDone)))
@@ -476,7 +503,7 @@ final class AppController: NSObject, NSApplicationDelegate, NSMenuDelegate, UNUs
         let stayNow = manualActive || onCharger   // awake whether or not anything works
         let claudeWorkingNow = settings.keepAwakeClaudeWorking && claudeWorkingCached
         let limitWakeHold = stepLimitWake(mustStop: mustStop)
-        let limitWaitNow = settings.autoResumeLimit && (limitWaitPending || limitWakeHold)
+        let limitWaitNow = limitWaitPending || limitWakeHold
         let idle = hidIdleSeconds()
         var extraActive = false
         var detectorsPending = false   // Claude just stopped and the detectors haven't answered yet
@@ -517,10 +544,16 @@ final class AppController: NSObject, NSApplicationDelegate, NSMenuDelegate, UNUs
         let lidShutAlone = lidClosedNow() && !externalDisplayActive()
         // Lid mode, unlike keep-awake, holds a usage-limit wait whenever the lid
         // could close on it (limitWaitHoldsLid).
-        let limitWaitLid = settings.autoResumeLimit && limitWaitHoldsLid(
-            resumeAts: limitResumeAts, now: Date(), onBattery: !onACPower(), lidShut: lidShutAlone, userIdle: idle)
-        let blocked = busy || extraActive || claudeWorkingNow || limitWaitNow || detectorsPending
-        let claudeNeeds = busy || claudeWorkingNow || limitWaitLid || (autoContinue && retryPending)
+        let limitWaitLid = limitWaitHoldsLid(
+            resumeAts: resumeAts, now: Date(), onBattery: !onACPower(), lidShut: lidShutAlone, userIdle: idle)
+        let left = settings.enabled || awayMode ? sessions.inBackground(limit: settings.backgroundLimit, now: Date(), isOpen: isSessionOpen) : []
+        if left.isEmpty == backgroundHolding {
+            backgroundHolding = !left.isEmpty
+            logLine(backgroundHolding ? "a background command is still running: staying awake for it, limit: \(ValueField.background.text(settings.backgroundLimit))"
+                                      : "no longer staying awake for a background command")
+        }
+        let blocked = busy || backgroundHolding || extraActive || claudeWorkingNow || limitWaitNow || detectorsPending
+        let claudeNeeds = busy || backgroundHolding || claudeWorkingNow || limitWaitLid || (autoContinue && retryPending)
         // Before lid mode: at the floor with the lid shut, Claude is paused before the Mac sleeps.
         stepBatteryPause(lidShutAlone: lidShutAlone, idle: idle, claudeBusy: busy || claudeWorkingNow, percent: charge)
         updateLidMode(claudeBusy: settings.enabled && claudeNeeds, charger: onCharger && settings.chargerLid, battery: charge)
@@ -551,7 +584,7 @@ final class AppController: NSObject, NSApplicationDelegate, NSMenuDelegate, UNUs
             // awake kept it powered (2026-10-12: on for 9 minutes after the lid shut).
             let displayOff = !screenHeld(
                 dark: awayMode || lidShutAlone, chosen: manualActive, agentWorking: settings.enabled && (busy || claudeWorkingNow),
-                background: extraActive || limitWaitNow, backgroundSleepsScreen: settings.allowDisplaySleep,
+                background: backgroundHolding || extraActive || limitWaitNow, backgroundSleepsScreen: settings.allowDisplaySleep,
                 charger: onCharger, chargerKeepsScreen: settings.chargerScreenOn)
             if awake.apply(system: true, display: !displayOff) {
                 logLine("keep-awake ON (\(displayOff ? "system-only" : "display+system"))")
@@ -611,7 +644,9 @@ final class AppController: NSObject, NSApplicationDelegate, NSMenuDelegate, UNUs
                                   cmuxCLI: runningCmuxCLI(),
                                   afterOurSleep: Date().timeIntervalSince(claudeResumedAt) < 600,
                                   networkDown: outage.downSince != nil, networkBackAt: networkBackAt,
-                                  networkDownSince: outage.downSince)
+                                  networkDownSince: outage.downSince,
+                                  claudePaused: usagePauses[CodingAgent.claude.rawValue]?.paused ?? false, toContinue: toContinue,
+                                  sessionReset: usageLimits.first { $0.window == 5 * 3600 }?.resetsAt)
             continueQueue.async { [weak self] in
                 self?.scanTerminalForErrors(flags)
                 DispatchQueue.main.async { self?.scanning = false }
@@ -639,12 +674,14 @@ final class AppController: NSObject, NSApplicationDelegate, NSMenuDelegate, UNUs
         let termRead: (String) -> Bool = { _ in !termTabs.isEmpty }
         // Asleep (lid closed), in a dark wake, or just woke: type nothing, and
         // leave retry/limit state untouched so it resumes once properly awake.
-        if flags.canType { handleTabs(termTabs, flags: flags, now: Date(), sourceRead: termRead, cmux: false) }
+        let chats = flags.canType && flags.resumeLimit ? limitChats() : [:]
+        if flags.canType { handleTabs(termTabs, flags: flags, now: Date(), sourceRead: termRead, cmux: false, chats: chats) }
 
         let (cmuxTabs, cmuxRead) = scanCmux(flags)
-        if flags.canType { handleTabs(cmuxTabs, flags: flags, now: Date(), sourceRead: cmuxRead, cmux: true) }
+        if flags.canType { handleTabs(cmuxTabs, flags: flags, now: Date(), sourceRead: cmuxRead, cmux: true, chats: chats) }
 
         let tabs = termTabs + cmuxTabs
+        if flags.canType { continuePaused(tabs, flags: flags, now: Date()) }
         if flags.watchWorking {
             // A cmux pane counts only once its live tail agrees, and is asked only when Terminal doesn't settle it.
             let working = termTabs.contains { claudeWorkingVisible($0.text) }
@@ -673,15 +710,20 @@ final class AppController: NSObject, NSApplicationDelegate, NSMenuDelegate, UNUs
         }
         endCmuxEpisodes()
         // A retry still to come counts as Claude working (keeps lid-closed mode on).
-        let retrying = continueRetrying(attempts: continueStates.values.map(\.attempts), mode: flags.mode,
+        let retrying = !flags.claudePaused && continueRetrying(attempts: continueStates.values.map(\.attempts), mode: flags.mode,
                                         networkDownFor: flags.networkDownSince.map { now.timeIntervalSince($0) })
-        DispatchQueue.main.async { [weak self] in self?.retryPending = retrying }
+        let tries = continueStates.mapValues(\.attempts)
+        let retryingThere = !continueRetrying(attempts: Array(tries.values), mode: flags.mode) ? []
+            : sessionsRetrying(attempts: tries, mode: flags.mode, sessions: chats.isEmpty ? paneSessions() : chats.mapValues(\.sid))
+        DispatchQueue.main.async { [weak self] in self?.retryPending = retrying; self?.retryingSessions = retryingThere }
 
         // Stay awake only for a scheduled wait, never just because limit text
         // is on screen. Stale text would otherwise hold the Mac awake for days.
-        let resumeAts = limitEpisodes.values.compactMap(\.resumeAt)
-        let unhandled = limitEpisodes.values.filter { !$0.resumed }.compactMap(\.resumeAt)
-        DispatchQueue.main.async { [weak self] in self?.limitResumeAts = resumeAts; self?.limitUnhandledAts = unhandled }
+        let waits = limitEpisodes.values.compactMap(\.waiting)
+        DispatchQueue.main.async { [weak self] in
+            self?.limitWaits = waits
+            self?.limitResumeAts = waits.map(\.due); self?.limitUnhandledAts = waits.filter { $0.tries == 0 }.map(\.due)
+        }
     }
 
     /// A network path update (main thread). After an outage of `outageNudgeSeconds`
@@ -712,7 +754,8 @@ final class AppController: NSObject, NSApplicationDelegate, NSMenuDelegate, UNUs
     /// Runs on continueQueue. One source's tabs (Terminal's, or cmux's):
     /// retry API errors, handle usage limits, and resume due limit waits for
     /// that source's keys.
-    func handleTabs(_ tabs: [ScanTab], flags: ScanFlags, now: Date, sourceRead: (String) -> Bool, cmux: Bool) {
+    func handleTabs(_ tabs: [ScanTab], flags: ScanFlags, now: Date, sourceRead: (String) -> Bool, cmux: Bool,
+                    chats: [String: LimitChat]) {
         for tab in tabs {
             // Claude Code retrying by itself: the error episode is still going
             // (keeps the attempt count, and so the give-up limit, across its cycles).
@@ -723,11 +766,11 @@ final class AppController: NSObject, NSApplicationDelegate, NSMenuDelegate, UNUs
             }
             // ── usage-limit auto-resume ──
             if flags.resumeLimit && usageLimitVisible(tab.text) {
-                handleUsageLimit(tab, now: now)
+                handleUsageLimit(tab, now: now, chats: chats, sessionReset: flags.sessionReset)
                 continue
             }
             // ── API-error auto-continue ──
-            guard flags.mode != .off else { continue }
+            guard flags.mode != .off, !flags.claudePaused else { continue }
             let status = claudeErrorStatus(tab.text, sleepWasOurs: flags.afterOurSleep)
             switch status {
             case .skipped(let why) where errorSkipLogged[tab.key] != why:
@@ -773,122 +816,27 @@ final class AppController: NSObject, NSApplicationDelegate, NSMenuDelegate, UNUs
                     break
                 }
                 if step.gaveUp {
-                    let n = UNMutableNotificationContent()
-                    n.title = "Ephedrine"
-                    n.body = "Auto-continue gave up after \(flags.mode.maxAttempts) tries "
-                        + "(\(tab.key.hasPrefix(cmuxKeyPrefix) ? "a cmux pane" : tab.key))."
-                    UNUserNotificationCenter.current().add(
-                        UNNotificationRequest(identifier: "ka_giveup_\(tab.key)", content: n, trigger: nil))
-                    playSound(.attention)
+                    let sid = chats[tab.key.lowercased()]?.sid ?? paneSessions()[tab.key.lowercased()], tries = flags.mode.maxAttempts
+                    DispatchQueue.main.async { [weak self] in self?.tellGaveUp(tab.key, session: sid, tries: tries) }
                 }
             }
             continueStates[tab.key] = st
         }
 
-        if flags.resumeLimit { resumeDueLimits(tabs, now: now, sourceRead: sourceRead, cmux: cmux, flags: flags) }
+        if flags.resumeLimit { resumeDueLimits(tabs, now: now, sourceRead: sourceRead, cmux: cmux, flags: flags, chats: chats) }
     }
 
-    /// Runs on continueQueue. A usage-limit wall is on this tab: answer Claude
-    /// Code's menu with a "wait" option, then schedule staying awake until the
-    /// reset (only if it's within limitWaitCap).
-    func handleUsageLimit(_ tab: ScanTab, now: Date) {
-        let key = tab.key
-        var ep = limitEpisodes[key] ?? LimitEpisode()
-        defer { limitEpisodes[key] = ep }
-
-        switch limitMenuStep(tab.text, handled: ep.menuHandled, otherNoted: ep.otherMenuNoted) {
-        case .nothing: break
-        case .noteOther:
-            ep.otherMenuNoted = true
-            let labels = menuOptions(tab.text).map { "\($0.number). \($0.label)" }.joined(separator: " | ")
-            logLine("usage limit on \(key): a menu is open that isn't the limit menu, left it alone [\(labels)]")
-        case .pick(let choice):
-            do {
-                ep.menuHandled = true   // one try per episode, never keep typing into a menu
-                if cmuxScan.stuck.contains(key) {
-                    logLine("usage limit on \(key): not picking option \(choice.number), typing there changed nothing before")
-                } else {
-                    switch sendToTab(choice.number, tab.source, trigger: .limitMenu(choice), canTypeNow: canTypeNow) {
-                    case .notAwake:
-                        ep.menuHandled = false   // nothing typed; try again once properly awake
-                    case .skipped(let why):
-                        logLine("usage limit on \(key): option \(choice.number) not picked, nothing was typed: \(why)")
-                    case .typed:
-                        noteCmuxTyped(key, screen: tab.text)
-                        if case .claudeAutoContinue = choice { ep.claudeResumes = true }
-                        logLine("usage limit on \(key): picked option \(choice.number), "
-                                + (ep.claudeResumes ? "Claude Code continues by itself at reset" : "wait for reset"))
-                    }
-                }
-            }
-        }
-        if claudeAutoResumeVisible(tab.text) { ep.claudeResumes = true }
-
-        guard ep.resumeAt == nil, !ep.noted else { return }
-        // Something besides the limit text itself must say this is Claude Code,
-        // so a pasted doc or log in a plain shell can't schedule a keystroke.
-        guard ep.menuHandled || ep.claudeResumes || claudeUIVisible(tab.text) else { return }
-        playSound(.usage)   // once per limit: every way on from here closes this part of the episode
-        guard let reset = parseResetTime(tab.text, now: now) else {
-            ep.noted = true
-            logLine("usage limit on \(key): no reset time on screen, not waiting"); return
-        }
-        guard reset.timeIntervalSince(now) <= limitWaitCap else {
-            ep.noted = true
-            logLine("usage limit on \(key): resets \(clockStr(reset)), too far off to keep the Mac awake for"); return
-        }
-        ep.resumeAt = reset.addingTimeInterval(60)
-        logLine("usage limit on \(key): resets \(clockStr(reset)), "
-                + (onACPower() ? "staying awake; "
-                   : "on battery, so awake only for the last hour (asleep at the reset with the lid open, it's woken at its next nap); ")
-                + (ep.claudeResumes ? "Claude Code will continue by itself" : "will type continue at \(clockStr(ep.resumeAt))"))
-    }
-
-    /// Runs on continueQueue. For one source's keys (`cmux` or Terminal's):
-    /// types "continue" for waits whose reset has passed, and forgets episodes
-    /// whose limit is no longer on screen.
-    func resumeDueLimits(_ tabs: [ScanTab], now: Date, sourceRead: (String) -> Bool, cmux: Bool, flags: ScanFlags) {
-        let byKey = Dictionary(tabs.map { ($0.key, $0) }, uniquingKeysWith: { a, _ in a })
-        let atPlainPrompt: (String) -> Bool = {
-            claudeUIVisible($0) && !menuVisible($0) && !claudeWorkingVisible($0) && !claudeAutoResumeVisible($0)
-        }
-        for key in Array(limitEpisodes.keys) where key.hasPrefix(cmuxKeyPrefix) == cmux {
-            guard var ep = limitEpisodes[key] else { continue }
-            let tab = byKey[key]
-            let showing = tab.map { usageLimitVisible($0.text) } ?? false
-            if !showing && sourceRead(key) { limitEpisodes.removeValue(forKey: key); continue }   // a failed read says nothing; keep
-            guard let at = ep.resumeAt, now >= at, !ep.resumed, let tab else { continue }
-            let text = tab.text
-            let step = limitResumeStep(sinceDue: now.timeIntervalSince(at), fullyAwake: flags.fullyAwake,
-                                       wokenForIt: flags.wokeForLimit, claudeResumes: ep.claudeResumes,
-                                       autoResumeShowing: claudeAutoResumeVisible(text), atPlainPrompt: atPlainPrompt(text))
-            if step == .wait { continue }   // napping: judged once the Mac is properly awake
-            ep.resumed = true
-            switch step {
-            case .wait: break
-            case .missed:
-                logLine("usage limit on \(key): reset passed while the Mac was asleep, not typing")
-            case .claudeContinues:
-                logLine("usage limit on \(key): reset passed, Claude Code continues by itself")
-            case .type:
-                if cmuxScan.stuck.contains(key) {
-                    logLine("usage limit on \(key): reset passed, not typing: typing there changed nothing before")
-                } else {
-                    switch sendToTab("continue", tab.source, trigger: .limitReset, canTypeNow: canTypeNow) {
-                    case .notAwake:
-                        ep.resumed = false   // nothing typed; try again once properly awake
-                    case .skipped(let why):
-                        logLine("usage limit on \(key): reset passed, but nothing was typed: \(why)")
-                    case .typed:
-                        noteCmuxTyped(key, screen: text)
-                        logLine("usage limit on \(key): reset passed → typed continue")
-                    }
-                }
-            case .notAtPrompt:
-                logLine("usage limit on \(key): reset passed, but the screen isn't at a plain prompt, so not typing")
-            }
-            limitEpisodes[key] = ep
-        }
+    /// Said right away, whatever Messages would say later: that one is quiet about an error you've seen or an old one. It leaves this one out (`gaveUpAt`).
+    private func tellGaveUp(_ key: String, session: String?, tries: Int) {
+        if let session { gaveUpAt[session] = Date() }
+        logLine("auto-continue gave up at \(key) after \(tries) tries")
+        let n = UNMutableNotificationContent()
+        n.title = "Ephedrine"
+        n.body = "Auto-continue gave up after \(tries) tries (\(key.hasPrefix(cmuxKeyPrefix) ? "a cmux pane" : key))."
+            + (session.map(canGoToSession) == true ? " Click to go there." : "")
+        if let session { n.userInfo = ["session": session] }
+        UNUserNotificationCenter.current().add(UNNotificationRequest(identifier: "ka_giveup_\(key)", content: n, trigger: nil))
+        playSound(.attention)
     }
 
     func doSleep() {
@@ -944,6 +892,14 @@ final class AppController: NSObject, NSApplicationDelegate, NSMenuDelegate, UNUs
         let id = resp.notification.request.identifier
         if id.hasPrefix("ka_wait_"), resp.actionIdentifier == UNNotificationDefaultActionIdentifier {
             goToSession(String(id.dropFirst("ka_wait_".count)))
+        }
+        if id.hasPrefix("ka_giveup_"), resp.actionIdentifier == UNNotificationDefaultActionIdentifier,
+           let session = resp.notification.request.content.userInfo["session"] as? String {
+            goToSession(session)
+        }
+        if id.hasPrefix("ka_command_"), resp.actionIdentifier == UNNotificationDefaultActionIdentifier {
+            let at = resp.notification.request.content.userInfo
+            messagesWindow.show(self, session: at["session"] as? String, message: at["message"] as? String)
         }
         if resp.actionIdentifier == "TURN_BACK_ON" {
             settings.enabled = true
@@ -1523,8 +1479,9 @@ final class AppController: NSObject, NSApplicationDelegate, NSMenuDelegate, UNUs
         }
         if settings.keepAwakeClaudeWorking && claudeWorkingCached { return "Awake, Claude is busy in a terminal" }
         if let w = waitingStatus(Array(sessions.openWaits.values)) { return w }
-        if settings.autoResumeLimit && limitWaitPending { return "Awake until a usage limit resets" }
-        if settings.autoResumeLimit, let at = limitResumeAts.filter({ $0 > Date() }).min(), !onACPower() {
+        if backgroundHolding { return "Awake, a background command is still running" }
+        if limitWaitPending { return "Awake until a usage limit resets" }
+        if let at = resumeAts.filter({ $0 > Date() }).min(), !onACPower() {
             return "Usage limit resets \(clockStr(at)); on battery the Mac can sleep instead of waiting"
         }
         if chargerHolding { return plugged }
@@ -1588,15 +1545,20 @@ final class AppController: NSObject, NSApplicationDelegate, NSMenuDelegate, UNUs
             menu.addItem(item("Re-run lid setup to allow Low Power Mode", #selector(setupLid),
                               tip: "Adds Low Power Mode to what Ephedrine may switch. Asks for your password once.", symbol: "arrow.clockwise"))
         }
-        if cmuxMenuWarning(cmuxRowState) != nil {
+        addPauseItems(to: menu)
+        addLimitItem(to: menu)
+        if cmuxRowState == .denied {
+            menu.addItem(item("Let Ephedrine into cmux again…", #selector(openCmuxSettings),
+                              tip: cmuxDeniedText + ". Until then it isn't watched, and “continue” isn't typed there.", symbol: "key"))
+        } else if cmuxMenuWarning(cmuxRowState) != nil {
             menu.addItem(item("Enter the cmux password again", #selector(openCmuxSettings),
-                              tip: "Opens Settings › Agents. Until then Ephedrine doesn't watch cmux or type “continue” there.", symbol: "key"))
+                              tip: "Opens Settings › Connections. Until then Ephedrine doesn't watch cmux or type “continue” there.", symbol: "key"))
         }
         addBrowserItems(to: menu)
         addCaffeinateItem(to: menu)
     }
 
-    @objc func openCmuxSettings() { settingsWindow.show(settings: settings, controller: self, pane: .claude) }
+    @objc func openCmuxSettings() { settingsWindow.show(settings: settings, controller: self, page: .connections, setUp: .cmux) }
 
     /// Everything the status card shows. Watts and Wi-Fi are read here, when the menu opens, never on a timer.
     func menuStatus() -> MenuStatus {
@@ -1625,7 +1587,7 @@ final class AppController: NSObject, NSApplicationDelegate, NSMenuDelegate, UNUs
         let ssid = hotspotName
         return FeatureSnapshot(
             lidSetup: lidSetupOK, lidHolding: marker, lidClosed: closed && externalDisplayActive(),
-            claudeWorking: activeSessionCount() > 0 || (settings.keepAwakeClaudeWorking && claudeWorkingCached),
+            claudeWorking: activeSessionCount() > 0 || backgroundHolding || (settings.keepAwakeClaudeWorking && claudeWorkingCached),
             claudeCanHoldLid: claudeCanHoldLid, foreignNoSleep: lidActive && !marker,   // someone else's disablesleep
             lowPowerNeedsRerun: lowPowerSetupNeeded, lowPowerOn: cause,
             lowPowerOnLidShut: settings.lowPowerOnLidShut, lowPowerFloor: settings.lowPowerFloor,
@@ -1771,6 +1733,7 @@ final class AppController: NSObject, NSApplicationDelegate, NSMenuDelegate, UNUs
         menu.addItem(cardItem)
         addAlertItems(to: menu)
         addSessionItems(to: menu)
+        addMessagesItem(to: menu)
         menu.addItem(.separator())
 
         // Claude usage: a custom view with a bar per limit; clicking refreshes it in place
@@ -1841,6 +1804,8 @@ final class AppController: NSObject, NSApplicationDelegate, NSMenuDelegate, UNUs
             statusItem.button?.performClick(nil)
         case .needsYou:
             goToNextSession()
+        case .messages:
+            openMessages()
         case .leaving:
             setAway(.toggle, "shortcut")
         case .stayAwake:
@@ -1937,7 +1902,7 @@ final class AppController: NSObject, NSApplicationDelegate, NSMenuDelegate, UNUs
             if !settings.enabled { awake.apply(system: false, display: false); armed = false; cancelPendingSleep() }
         case "autoContinueMode":
             let on = settings.autoContinueMode != .off
-            if !on { retryPending = false }
+            if !on { retryPending = false; retryingSessions = [] }
             continueQueue.async { [weak self] in
                 self?.continueStates.removeAll()
                 if on { _ = terminalTabsSnapshot() }   // the "control Terminal" prompt, now if Terminal is open (else on a scan once it is)
@@ -1948,6 +1913,7 @@ final class AppController: NSObject, NSApplicationDelegate, NSMenuDelegate, UNUs
             updateCheckInActivity()
             continueQueue.async { [weak self] in
                 self?.limitEpisodes.removeAll()
+                if !on { DispatchQueue.main.async { self?.limitWaits = []; self?.limitResumeAts = []; self?.limitUnhandledAts = [] } }
                 if on { _ = terminalTabsSnapshot() }
             }
             logLine("session-limit auto-resume \(on ? "on" : "off")")
@@ -1971,6 +1937,11 @@ final class AppController: NSObject, NSApplicationDelegate, NSMenuDelegate, UNUs
             latestRelease = nil
             lastUpdateCheck = nil   // on: check on the next tick
             logLine("update check \(settings.checkForUpdates ? "on" : "off")")
+        case "pauseAtSession", "pauseAtWeek":
+            let week = key == "pauseAtWeek", level = week ? settings.pauseAtWeek : settings.pauseAtSession
+            for agent in Array(usagePauses.keys) { usagePauses[agent]?.forgetWaiver(week ? .week : .session) }
+            logLine("pause agents at the \(week ? "weekly" : "5-hour") limit: \(level == 0 ? "off" : "\(level)%")")
+            fetchUsage(quietly: true)
         case "usageAlert":
             usageAlerts = UsageAlertTracker()
             fetchUsage()

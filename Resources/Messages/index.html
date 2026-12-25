@@ -1,0 +1,52 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="color-scheme" content="light dark">
+<meta name="theme-color" content="#eeedeb" media="(prefers-color-scheme: light)">
+<meta name="theme-color" content="#1f1f21" media="(prefers-color-scheme: dark)">
+<title>Messages</title>
+<link rel="stylesheet" href="/style.css">
+</head>
+<body>
+<header>
+<h1>Messages</h1>
+<div class="views" role="group" aria-label="What to show">
+<button type="button" id="view-you" aria-pressed="true">For you</button>
+<button type="button" id="view-all" aria-pressed="false">Everything</button>
+</div>
+<div class="search"><input id="find" type="search" aria-label="Search messages" placeholder="Search every message…" autocomplete="off" spellcheck="false"></div>
+<button type="button" id="more" class="tool" aria-label="More" title="More" aria-haspopup="true"><svg class="icon more" viewBox="0 0 16 16" width="16" height="16" aria-hidden="true"><path d="M3.5 8h.01M8 8h.01M12.5 8h.01"/></svg></button>
+</header>
+<div id="columns">
+<nav id="sessions" aria-label="Sessions"></nav>
+<div id="right">
+<div id="bar" hidden></div>
+<section id="pins" aria-label="Waiting for you" hidden></section>
+<div id="notice" role="status"></div>
+<div id="stage">
+<main id="main" tabindex="-1"><div id="list"></div></main>
+<button type="button" id="down" hidden></button>
+<section id="shelf" tabindex="-1" hidden></section>
+<section id="reader" tabindex="-1" hidden></section>
+<div id="picked" hidden></div>
+<div id="toast" role="status" hidden></div>
+</div>
+<form id="dock" hidden aria-label="Reply">
+<div class="to"><span id="dock-to"></span><button type="button" id="dock-drop" class="plain">Throw away</button><button type="button" id="dock-close" class="tool" aria-label="Close the reply" title="Close. What you typed is kept."><svg class="icon" viewBox="0 0 16 16" width="16" height="16" aria-hidden="true"><path d="M4 4l8 8M12 4l-8 8"/></svg></button></div>
+<ul id="dock-quotes"></ul>
+<div class="write"><textarea id="reply" rows="1" aria-label="Your reply" spellcheck="true"></textarea><button type="submit" id="dock-send" class="main" title="⌘ Enter"></button></div>
+<p id="dock-says" role="status" hidden></p>
+</form>
+</div>
+</div>
+<div id="words" hidden></div>
+<div id="over" hidden></div>
+<script src="/markdown.js"></script>
+<script src="/model.js"></script>
+<script src="/reader.js"></script>
+<script src="/shelf.js"></script>
+<script src="/page.js"></script>
+</body>
+</html>

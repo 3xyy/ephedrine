@@ -42,6 +42,15 @@ private func isPromptWithText(_ line: String) -> Bool {
     return !s.dropFirst().trimmingCharacters(in: .whitespaces).isEmpty
 }
 
+/// Something is typed in the prompt and not sent: "continue" would be added to it.
+public func draftVisible(_ text: String) -> Bool {
+    let prompt = tail(text, 12).split(separator: "\n").last { l in
+        let s = l.trimmingCharacters(in: CharacterSet.whitespaces.union(CharacterSet(charactersIn: "│")))
+        return s.hasPrefix("❯") || s.hasPrefix(">")
+    }
+    return prompt.map { isPromptWithText(String($0)) } ?? false
+}
+
 /// True if the screen shows a Claude API/connection error that is still
 /// unanswered: it's the last thing Claude said (no newer ⏺ message), no prompt
 /// was submitted after it (so one "continue" per error, never a pile of them),
@@ -146,6 +155,13 @@ public func claudeWorkingVisible(_ text: String) -> Bool {
     }
 }
 
+/// The main turn itself is running: a message sent now would only be queued.
+public func turnRunningVisible(_ text: String) -> Bool {
+    let t = tail(text, 15), low = t.lowercased()
+    return low.contains("esc to interrupt") || low.contains("enter to interrupt")
+        || t.split(separator: "\n").contains { spinnerLine.firstMatch(in: String($0), range: NSRange($0.startIndex..., in: $0)) != nil }
+}
+
 private let spinnerLine = try! NSRegularExpression(pattern: "^\\s*[^\\s\\w]\\s+[A-Z][\\w'-]*…(\\s|$)")   // case-sensitive
 private let backgroundAgentsLine = try! NSRegularExpression(pattern: "^\\s*[^\\s\\w]\\s+Waiting for \\d+ background agents? to finish")
 
@@ -229,7 +245,7 @@ public func limitMenuStep(_ text: String, handled: Bool, otherNoted: Bool) -> Li
 /// "resets 3am", "continuing automatically at 3am") into the next such moment
 /// after `now`. Dates further out ("resets Oct 5, 12am") deliberately don't
 /// match: those are multi-day waits.
-public func parseResetTime(_ text: String, now: Date = Date()) -> Date? {
+public func parseResetTime(_ text: String, now: Date = Date(), timeZone: TimeZone = .current) -> Date? {
     let t = tail(text, 25)
     guard let re = try? NSRegularExpression(
             pattern: "(?:reset[s]?(?: at)?|automatically at)\\s+([0-9]{1,2})(?::([0-9]{2}))?\\s*([ap])\\s*m",
@@ -242,7 +258,7 @@ public func parseResetTime(_ text: String, now: Date = Date()) -> Date? {
     if t[ar].lowercased() == "p" { hour += 12 }
     // Use the first parenthesized token after the time that names a real
     // zone; other parens on screen are often something else ("(esc)").
-    var tz = TimeZone.current
+    var tz = timeZone
     let after = String(t[hr.upperBound...])
     if let zre = try? NSRegularExpression(pattern: "\\(([A-Za-z_]+(?:/[A-Za-z_+-]+)*)\\)") {
         for zm in zre.matches(in: after, range: NSRange(after.startIndex..., in: after)) {
@@ -286,7 +302,7 @@ public func readTerminalIfRunning<T>(_ running: Bool, _ read: () -> (tabs: [T], 
     return read()
 }
 
-/// Settings → About wording for the last Terminal read. `tabs` -1 = no scan
+/// Settings → General wording for the last Terminal read. `tabs` -1 = no scan
 /// yet; `error` is osascript's stderr (-1743 = Automation not allowed,
 /// -600 = Terminal not running).
 public func terminalControlStatus(tabs: Int, error: String) -> String {

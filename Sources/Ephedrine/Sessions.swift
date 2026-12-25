@@ -91,12 +91,25 @@ private func show(_ sid: String, _ noted: SessionPlace) -> CantShow? {
     }
 }
 
+/// The cmux pane a session is really in, to type there: its process says it has this very
+/// session on its screen. A place noted at an earlier prompt isn't enough: /clear, resume and
+/// ← put another chat into the same pane.
+func typingPane(_ sid: String, _ noted: SessionPlace) -> Result<String, CantType> {
+    let all = processSnapshot(), procs = claudeProcesses(all)
+    guard let own = procs.first(where: { $0.session == sid && $0.pid == noted.pid }) ?? procs.first(where: { $0.session == sid }) else { return .failure(CantType("That session isn't open any more.")) }
+    guard !own.background, own.showing == nil else { return .failure(CantType("It runs in the background, so there's no prompt of its own to type into.")) }
+    let place = own.pid == noted.pid ? noted : placeNow(own.pid, tty: processTTY(own.pid))
+    guard place.tmuxPane == nil, let pane = cmuxPane(place, host: windowedApp(of: own.pid)?.bundleIdentifier, cmux: cmuxBundleID) else { return .failure(CantType("Ephedrine can only type into cmux.")) }
+    return .success(pane)
+}
+
 /// Picks the pane in cmux. nil when it did, else why not.
 private func showCmuxPane(_ surface: String, _ cli: String) -> String? {
     guard let password = CmuxKeychain.read().password else {
-        return "cmux is in front, but Ephedrine needs its password to pick the pane (Settings, Agents)."
+        return "cmux is in front, but Ephedrine needs its password to pick the pane (Settings, Connections)."
     }
     let list = runCmux(cli, cmuxListArgs, password: password)
+    if cmuxAccess(exitCode: list.status, output: list.err + "\n" + list.out) == .denied { return cmuxDeniedText + "." }
     guard list.status == 0, !list.timedOut else { return "cmux didn't say where the pane is: \(cmuxWhy(list))" }
     guard let at = cmuxWhere(list.out, surface: surface) else { return "Its pane in cmux is closed." }
     for args in [["focus-window", "--window", at.window], ["select-workspace", "--workspace", at.workspace, "--window", at.window],
@@ -132,7 +145,7 @@ private func show(_ noted: SessionPlace) -> String? {
 }
 
 extension AppController {
-    private func readPlaces() -> [String: (place: SessionPlace, at: Date)] {
+    func readPlaces() -> [String: (place: SessionPlace, at: Date)] {
         var out: [String: (place: SessionPlace, at: Date)] = [:]
         for f in (try? fm.contentsOfDirectory(atPath: placesDir)) ?? [] where !f.hasPrefix(".") {
             let path = "\(placesDir)/\(f)"
@@ -212,20 +225,26 @@ extension AppController {
     /// Whether a notification about this session can offer to go there.
     func canGoToSession(_ sid: String) -> Bool { fm.fileExists(atPath: "\(placesDir)/\(sid)") }
 
-    func goToSession(_ sid: String) {
-        guard let place = readPlaces()[sid]?.place else { cantGo("Ephedrine learns where it runs at its next prompt."); return }
+    /// `told`: gets the reason it couldn't, or nil, in place of a notification.
+    func goToSession(_ sid: String, told: ((String?) -> Void)? = nil) {
+        guard let place = readPlaces()[sid]?.place else {
+            let why = "Ephedrine learns where it runs at its next prompt."
+            if let told { told(why) } else { cantGo(why) }
+            return
+        }
         lastVisited = sid
-        let name = "\(agentForSession(sid).displayName) \(sid.suffix(36).prefix(8))"
+        let name = "\(agentForSession(sid).displayName) \(shortSessionID(sid))"
         goQueue.async { [weak self] in
             let problem = show(sid, place)
             logLine("go to session: \(name), " + (problem == nil ? "showed it" : "couldn't"))
-            guard let problem else { return }
+            guard let problem else { told?(nil); return }
             DispatchQueue.main.async {
                 if let c = problem.command {
                     NSPasteboard.general.clearContents()
                     NSPasteboard.general.setString(c, forType: .string)
                 }
-                self?.cantGo(problem.why + (problem.command == nil ? "" : " (copied)"))
+                let why = problem.why + (problem.command == nil ? "" : " (copied)")
+                if let told { told(why) } else { self?.cantGo(why) }
             }
         }
     }

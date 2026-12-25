@@ -6,7 +6,7 @@ import EphedrineCore
 // ───────────────────────────── First-run setup ─────────────────────────────
 //
 // Every permission Ephedrine can use, why, and a button to grant it. Shown on
-// first launch (until closed once) and from Settings → About. Nothing here
+// first launch (until closed once) and from Settings → General. Nothing here
 // asks macOS for anything until its button is clicked, including the keychain
 // read for the usage meter, which waits for this screen.
 
@@ -72,7 +72,7 @@ struct SetupView: View {
                 Image(nsImage: NSApp.applicationIconImage).resizable().frame(width: 56, height: 56)
                 VStack(alignment: .leading, spacing: 4) {
                     Text("Welcome to Ephedrine").font(.title2.bold())
-                    Text("It keeps your Mac awake while Claude Code, Codex and other coding agents work, and lets it sleep when they're done. Turn on what you want below. You can come back here any time from Settings → About.")
+                    Text("It keeps your Mac awake while Claude Code, Codex and other coding agents work, and lets it sleep when they're done. Turn on what you want below. You can come back here any time from Settings → General.")
                         .foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
                 }
             }
@@ -215,4 +215,11 @@ private struct Allowed: View {
     var body: some View {
         Label(text, systemImage: "checkmark.circle.fill").foregroundStyle(.green).fixedSize()
     }
+}
+
+/// Small grey explanation under a control.
+private struct Tip: View {
+    let text: String
+    init(_ text: String) { self.text = text }
+    var body: some View { Text(text).font(.callout).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true) }
 }

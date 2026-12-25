@@ -90,9 +90,7 @@ private func lid(charger: Bool, closed: Bool, battery: Bool = false, hot: Bool =
 }
 
 @Test func chargerSettingsStartOffAndAreKept() {
-    let name = "charger-\(UUID().uuidString)"
-    let d = UserDefaults(suiteName: name)!
-    defer { d.removePersistentDomain(forName: name) }
+    let d = scratchDefaults()
     let s = AppSettings(defaults: d)
     #expect(!s.awakeOnCharger); #expect(s.chargerScreenOn); #expect(s.chargerLid)
     s.awakeOnCharger = true; s.chargerScreenOn = false; s.chargerLid = false

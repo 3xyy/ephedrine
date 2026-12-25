@@ -10,9 +10,7 @@ private func facts() -> BugReportFacts {
 }
 
 private func withSettings(_ body: (AppSettings) -> Void) {
-    let name = "report-\(UUID().uuidString)"
-    let d = UserDefaults(suiteName: name)!
-    defer { d.removePersistentDomain(forName: name) }
+    let d = scratchDefaults()
     body(AppSettings(defaults: d))
 }
 

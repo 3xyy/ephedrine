@@ -77,9 +77,11 @@ func codexWindowName(_ window: TimeInterval?) -> String {
 /// second), so: when the menu opens after a minute, and otherwise every ten
 /// minutes, but only while Codex has worked since the last answer or a limit
 /// has reset since (`resets`: the times it gave), so an old 90% doesn't stay.
-public func codexUsageDue(lastAsked: Date?, menuOpening: Bool, codexWorkedSince: Bool, resets: [Date] = [], now: Date) -> Bool {
+/// `every` is shorter while a level of its limits pauses it (UsagePause).
+public func codexUsageDue(lastAsked: Date?, menuOpening: Bool, codexWorkedSince: Bool, resets: [Date] = [],
+                          every: TimeInterval = 600, now: Date) -> Bool {
     guard let last = lastAsked else { return true }
     let age = now.timeIntervalSince(last)
     if menuOpening { return age > 60 }
-    return age > 600 && (codexWorkedSince || resets.contains { $0 > last && $0 <= now })
+    return age > every && (codexWorkedSince || resets.contains { $0 > last && $0 <= now })
 }

@@ -75,6 +75,7 @@ extension AppController {
             case .toggle: settings.enabled.toggle()
             }
         case .openSettings: openSettings()
+        case .openMessages: openMessages()
         }
         evaluate()
         writeStatus(force: true)

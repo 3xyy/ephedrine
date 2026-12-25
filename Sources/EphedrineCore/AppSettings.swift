@@ -16,10 +16,15 @@ public final class AppSettings: ObservableObject {
     @Published public var powerMode: PowerMode { didSet { save(powerMode.rawValue, "powerMode") } }
     @Published public var detectors: Set<String> { didSet { save(detectors.sorted(), "detectors") } }
     @Published public var usageAlert: Int { didSet { save(usageAlert, "usageAlert") } }
+    /// Agents stop at their next step at this % of a usage limit (UsagePause), 0 = off.
+    @Published public var pauseAtSession: Int { didSet { save(pauseAtSession, "pauseAtSession") } }
+    @Published public var pauseAtWeek: Int { didSet { save(pauseAtWeek, "pauseAtWeek") } }
     @Published public var allowDisplaySleep: Bool { didSet { save(allowDisplaySleep, "allowDisplaySleep") } }
     @Published public var autoContinueMode: AutoContinueMode { didSet { save(autoContinueMode.rawValue, "autoContinueMode") } }
     @Published public var autoResumeLimit: Bool { didSet { save(autoResumeLimit, "autoResumeLimit") } }
     @Published public var keepAwakeClaudeWorking: Bool { didSet { save(keepAwakeClaudeWorking, "keepAwakeClaudeWorking") } }
+    /// Seconds a command an agent left running may keep the Mac awake: 0 = not at all, -1 = no limit.
+    @Published public var backgroundLimit: Int { didSet { save(backgroundLimit, "backgroundLimit") } }
     @Published public var lidWhileClaude: Bool { didSet { save(lidWhileClaude, "lidWhileClaude") } }
     /// On battery, nothing is kept awake at or below this % (10, 20, 30, or
     /// lidOnlyPluggedIn = never on battery). Key kept from when only lid mode used it.
@@ -30,15 +35,16 @@ public final class AppSettings: ObservableObject {
     @Published public var chargerLid: Bool { didSet { save(chargerLid, "chargerLid") } }
     /// At the battery limit, pause Claude Code once the owner is away and sleep the Mac (BatteryPause).
     @Published public var batteryPauseClaude: Bool { didSet { save(batteryPauseClaude, "batteryPauseClaude") } }
-    /// Global keyboard shortcuts (Settings › Shortcuts), saved as JSON.
+    /// Global keyboard shortcuts (Settings › Menu and shortcuts), saved as JSON.
     @Published public var shortcuts: ShortcutBindings {
         didSet { if let d = try? JSONEncoder().encode(shortcuts) { save(d, "shortcuts") } }
     }
     @Published public var lidPauseApps: Bool { didSet { save(lidPauseApps, "lidPauseApps") } }
     @Published public var lidLockOnClose: Bool { didSet { save(lidLockOnClose, "lidLockOnClose") } }
     @Published public var lidHeatLimit: LidHeatLimit { didSet { save(lidHeatLimit.rawValue, "lidHeatLimit") } }
-    /// Claude-driven lid mode stops once the lid's been shut this many hours; 0 = never.
-    @Published public var lidClosedCapHours: Int { didSet { save(lidClosedCapHours, "lidClosedCapHours") } }
+    /// Claude-driven lid mode stops once the lid's been shut this many seconds; 0 = never.
+    /// (Up to 1.3.7 in whole hours, under lidClosedCapHours.)
+    @Published public var lidClosedCap: Int { didSet { save(lidClosedCap, "lidClosedCap") } }
     /// Wake fully from lid-shut naps so `claude remote-control` can pick up messages (RemoteCheckIn).
     @Published public var lidRemoteCheckIn: Bool { didSet { save(lidRemoteCheckIn, "lidRemoteCheckIn") } }
     /// Switch Low Power Mode on while lid-closed mode holds the Mac awake with the lid shut.
@@ -77,6 +83,9 @@ public final class AppSettings: ObservableObject {
     @Published public var hotspotSSID: String { didSet { save(hotspotSSID, "hotspotSSID") } }
     /// Sound effects (Settings › Sounds): the master switch, and the sound chosen
     /// per SoundEvent where it isn't the default ("" is None).
+    /// The Messages window: a count in the menu, and how many days back it reads.
+    @Published public var messagesCount: Bool { didSet { save(messagesCount, "messagesCount") } }
+    @Published public var messagesDays: Int { didSet { save(messagesDays, "messagesDays") } }
     @Published public var soundsOn: Bool { didSet { save(soundsOn, "soundsOn") } }
     @Published public var sounds: [String: String] { didSet { save(sounds, "sounds") } }
     /// Quiet hours for the sounds, as minutes since midnight on the local clock.
@@ -108,12 +117,15 @@ public final class AppSettings: ObservableObject {
             defaults.set(detectorKeys.sorted(), forKey: "detectors")
         }
         detectors = detectorKeys
-        usageAlert = defaults.object(forKey: "usageAlert") as? Int ?? 80
+        usageAlert = ValueField.usageAlert.clamped(defaults.object(forKey: "usageAlert") as? Int ?? 80)
+        pauseAtSession = ValueField.pauseLevel.clamped(defaults.object(forKey: "pauseAtSession") as? Int ?? 0)
+        pauseAtWeek = ValueField.pauseLevel.clamped(defaults.object(forKey: "pauseAtWeek") as? Int ?? 0)
         allowDisplaySleep = bool("allowDisplaySleep", false)
         autoContinueMode = defaults.string(forKey: "autoContinueMode").flatMap(AutoContinueMode.init(rawValue:))
             ?? (bool("autoContinue", false) ? .backoff : .off)   // pre-2026 on/off setting
         autoResumeLimit = bool("autoResumeLimit", false)
         keepAwakeClaudeWorking = bool("keepAwakeClaudeWorking", false)
+        backgroundLimit = ValueField.background.clamped(defaults.object(forKey: "backgroundLimit") as? Int ?? 7200)
         lidWhileClaude = bool("lidWhileClaude", true)
         let floor = defaults.object(forKey: "lidBatteryFloor") as? Int ?? 20
         batteryFloor = floor
@@ -127,10 +139,11 @@ public final class AppSettings: ObservableObject {
         lidPauseApps = bool("lidPauseApps", true)
         lidLockOnClose = bool("lidLockOnClose", true)
         lidHeatLimit = defaults.string(forKey: "lidHeatLimit").flatMap(LidHeatLimit.init(rawValue:)) ?? .hot
-        lidClosedCapHours = defaults.object(forKey: "lidClosedCapHours") as? Int ?? 0
+        lidClosedCap = ValueField.lidCap.clamped(defaults.object(forKey: "lidClosedCap") as? Int
+                                                 ?? (defaults.object(forKey: "lidClosedCapHours") as? Int ?? 0) * 3600)
         lidRemoteCheckIn = bool("lidRemoteCheckIn", false)
         lowPowerOnLidShut = bool("lowPowerOnLidShut", true)
-        lowPowerFloor = defaults.object(forKey: "lowPowerFloor") as? Int ?? 40
+        lowPowerFloor = ValueField.lowPowerFloor.clamped(defaults.object(forKey: "lowPowerFloor") as? Int ?? 40)
         lidMute = bool("lidMute", true)
         lidKeyboardOff = bool("lidKeyboardOff", true)
         lidDockerRule = bool("lidDockerRule", false)
@@ -150,6 +163,8 @@ public final class AppSettings: ObservableObject {
         tmuxPressEnter = bool("tmuxPressEnter", false)
         outageNudgeSeconds = defaults.object(forKey: "outageNudgeSeconds") as? Double ?? 90
         hotspotSSID = defaults.string(forKey: "hotspotSSID") ?? ""
+        messagesCount = bool("messagesCount", true)
+        messagesDays = ValueField.messagesDays.clamped(defaults.object(forKey: "messagesDays") as? Int ?? 14)
         soundsOn = bool("soundsOn", true)
         sounds = defaults.dictionary(forKey: "sounds") as? [String: String] ?? [:]
         func minute(_ k: String, _ d: Int) -> Int {

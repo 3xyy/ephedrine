@@ -1,6 +1,6 @@
 import Foundation
 
-/// Which Settings tabs show the orange attention dot.
+/// Which Settings pages show the orange attention dot.
 public struct SettingsAttention: Equatable {
     public var lid: Bool
     public var claude: Bool
@@ -22,25 +22,8 @@ public struct SettingsAttention: Equatable {
     }
 }
 
-/// The status banners' text for the Settings panes that say it from settings alone.
+/// The status banners' text for the Settings pages that say it from settings alone.
 public enum SettingsBanners {
-    public static func general(enabled: Bool) -> (headline: String, sentence: String) {
-        enabled
-            ? ("Keeping the Mac awake while agents work",
-               "Once they're done it sleeps the way you set under Sleep. Stay awake, I'm leaving and lid sessions work either way.")
-            : ("Off, macOS sleeps as usual",
-               "Ephedrine won't keep the Mac awake for agents. Stay awake, I'm leaving and lid sessions still work.")
-    }
-
-    public static func sounds(on: Bool, quietHours: Bool = false) -> (headline: String, sentence: String) {
-        on
-            ? ("Sounds are on",
-               "Ephedrine plays the sounds below at your Mac's volume. They stay quiet with the lid shut, while “I'm leaving” is on"
-               + (quietHours ? ", and during your quiet hours" : "") + ". They don't follow Focus or Do Not Disturb.")
-            : ("Sounds are off",
-               "Ephedrine makes no sound. Its notifications still show.")
-    }
-
     /// What happens once the agents finish. `waitSeconds` is the wait in use
     /// (the display-off time when it follows that). `enabled` is the master
     /// switch: off, nothing here sleeps the Mac.
@@ -53,7 +36,7 @@ public enum SettingsBanners {
         }
         if !enabled {
             return ("Off, macOS sleeps as usual",
-                    "“Keep awake while agents work” is off under General, so Ephedrine doesn't sleep the Mac after they finish.")
+                    "“While agents work” is off under Keep awake, so Ephedrine doesn't sleep the Mac after they finish.")
         }
         let wait = waitText(waitSeconds)
         let power: String
@@ -75,7 +58,7 @@ public enum SettingsBanners {
         }
     }
 
-    /// The Lid closed pane's banner. `action` is what its button does, if any.
+    /// The Lid closed page's banner. `action` is what its button does, if any.
     public enum LidAction: Equatable { case setUp, rerunSetup }
 
     /// `keepAwakeOn` is the master switch; `claudeCanHoldLid` says Claude working
@@ -92,9 +75,9 @@ public enum SettingsBanners {
         if whileClaude && keepAwakeOn && claudeCanHoldLid {
             works = "Close the lid while agents work and they keep going, then the Mac sleeps a minute after they finish."
         } else if !whileClaude {
-            works = "Lid sessions you start work. “While agents work” is off" + sleeps
+            works = "Lid sessions you start work. “Keep working with the lid shut” is off" + sleeps
         } else if !keepAwakeOn {
-            works = "Lid sessions you start work. “Keep awake while agents work” is off under General" + sleeps
+            works = "Lid sessions you start work. “While agents work” is off under Keep awake" + sleeps
         } else {
             works = "The battery or heat limit applies right now" + sleeps
         }
@@ -106,38 +89,7 @@ public enum SettingsBanners {
         return ("Lid-closed mode is ready", works, nil)
     }
 
-    /// The Agents pane's banner: retries, limit waits and cmux in one place.
-    public static func claude(autoContinue: AutoContinueMode, autoResumeLimit: Bool, cmux: CmuxRowState)
-        -> (headline: String, sentence: String) {
-        var cmuxConnected = false
-        if case .connected = cmux { cmuxConnected = true }
-        let headline = autoContinue == .off
-            ? "Not retrying API errors"
-            : "Retrying API errors in " + (cmuxConnected ? "Terminal and cmux" : "Terminal")
-        var parts: [String] = []
-        if autoContinue != .off { parts.append("Types “continue” \(autoContinue.short).") }
-        parts.append(autoResumeLimit
-            ? "Waits out usage limits that reset within 6 hours, then continues."
-            : "Doesn't continue after a usage limit.")
-        switch cmux {
-        case .connected(let n): parts.append(n == 1 ? "cmux is connected, 1 pane." : "cmux is connected, \(n) panes.")
-        case .unreadablePassword: parts.append("Ephedrine can't read the saved cmux password.")
-        case .badPassword: parts.append("cmux turned the saved password down.")
-        case .noPassword: parts.append("cmux is open but has no socket password saved here.")
-        case .noPasswordInCmux: parts.append("cmux has no socket password set in its Automation settings.")
-        default: break
-        }
-        return (headline, parts.joined(separator: " "))
-    }
-
-    /// The Away pane's banner.
-    public static func away(isAway: Bool) -> (headline: String, sentence: String) {
-        let tail = " keep working, then the Mac sleeps a minute after they're done. Move the mouse, type or open the lid to come back."
-        return ("I'm leaving pauses your apps and turns the screen off",
-                isAway ? "You're away now. The agents" + tail : "Other apps get paused, so the agents have the Mac to themselves. They" + tail)
-    }
-
-    /// The About pane's banner. `latest` is the newer version, when there is one.
+    /// The General page's version line. `latest` is the newer version, when there is one.
     public static func about(version: String, latest: String?, checksForUpdates: Bool) -> (headline: String, sentence: String) {
         if let latest {
             return ("Ephedrine \(version), \(latest) is out",
@@ -145,7 +97,7 @@ public enum SettingsBanners {
         }
         return ("Ephedrine \(version)",
                 checksForUpdates ? "You're up to date as of the last check. It looks again every 6 hours."
-                                 : "Update checks are off. Turn them on under Updates to hear about new versions.")
+                                 : "Update checks are off. Turn them on below to hear about new versions.")
     }
 
     /// The little status next to a card's title.
@@ -170,7 +122,7 @@ public enum SettingsBanners {
         case .badPassword: return ("Wrong password", .warn)
         case .noPasswordInCmux: return ("No password in cmux", .dim)
         case .notWatched: return ("Not watched", .dim)
-        case .failed: return ("Can't connect", .warn)
+        case .failed, .denied: return ("Can't connect", .warn)
         }
     }
 

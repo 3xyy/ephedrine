@@ -16,6 +16,7 @@ public enum ControlCommand: Equatable, Sendable {
     case away(ControlSwitch)
     case keepAwake(ControlSwitch)   // "Keep awake while agents work" (settings.enabled)
     case openSettings
+    case openMessages
 
     /// For the log.
     public var summary: String {
@@ -27,6 +28,7 @@ public enum ControlCommand: Equatable, Sendable {
         case .away(let s): return "I'm leaving \(s.rawValue)"
         case .keepAwake(let s): return "keep awake while agents work \(s.rawValue)"
         case .openSettings: return "open Settings"
+        case .openMessages: return "open Messages"
         }
     }
 }
@@ -35,7 +37,7 @@ public enum ControlCommand: Equatable, Sendable {
 public let controlMaxMinutes = 30 * 24 * 60
 
 /// ephedrine://stay-awake[?minutes=N], stay-awake/add?minutes=N, stay-awake/off,
-/// away/on|off|toggle, keep-awake/on|off|toggle, settings. Anything else is
+/// away/on|off|toggle, keep-awake/on|off|toggle, messages, settings. Anything else is
 /// refused with the reason (for the log).
 public func parseControlURL(_ url: URL) -> Result<ControlCommand, ControlURLError> {
     guard let c = URLComponents(url: url, resolvingAgainstBaseURL: false),
@@ -74,6 +76,7 @@ public func parseControlURL(_ url: URL) -> Result<ControlCommand, ControlURLErro
         }
     case "away": return onOff { .away($0) }
     case "keep-awake": return onOff { .keepAwake($0) }
+    case "messages": return sub == nil ? noMinutes(.openMessages) : .failure(.unknownRoute)
     case "settings": return sub == nil ? noMinutes(.openSettings) : .failure(.unknownRoute)
     default: return .failure(.unknownRoute)
     }

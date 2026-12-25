@@ -1,7 +1,7 @@
 import SwiftUI
 
 // The settings window's look, design B (.superpowers/specs/2026-10-18-settings-b-mockup.html):
-// a top bar of icon tabs, a warm status banner per pane, then cards of rows.
+// the colors and rows of the first one; since 1.4 a sidebar with a search and one page of rows (SettingsPages.swift).
 // No @State anywhere (see SettingsUI): these views take everything they show.
 
 /// The window's colors. Each is a dynamic NSColor, resolved on every draw, so
@@ -59,7 +59,7 @@ struct ClayToggleStyle: ToggleStyle {
 private struct SettingsRowTitleKey: EnvironmentKey { static let defaultValue: String? = nil }
 extension EnvironmentValues {
     /// The title of the row a control sits in; the switch announces it.
-    fileprivate var settingsRowTitle: String? {
+    var settingsRowTitle: String? {
         get { self[SettingsRowTitleKey.self] }
         set { self[SettingsRowTitleKey.self] = newValue }
     }
@@ -193,7 +193,7 @@ struct SettingsBanner: View {
     }
 }
 
-/// A small status on the right of a card's header: a dot and a word.
+/// What SettingsBadgeView shows.
 struct SettingsBadge {
     enum Tone { case ok, warn, dim }
     let text: String
@@ -208,52 +208,35 @@ struct SettingsBadge {
     }
 }
 
-/// A white (dark: graphite) card with a header (orange symbol, title) over its rows.
+/// A white (dark: graphite) card around a section's rows.
 struct SettingsCard<Content: View>: View {
-    let symbol: String
-    let title: String
-    let badge: SettingsBadge?
     let content: Content
-
-    init(symbol: String, title: String, badge: SettingsBadge? = nil, @ViewBuilder content: () -> Content) {
-        self.symbol = symbol; self.title = title; self.badge = badge; self.content = content()
-    }
+    init(@ViewBuilder content: () -> Content) { self.content = content() }
 
     var body: some View {
-        VStack(alignment: .leading, spacing: 0) {
-            HStack(spacing: 8) {
-                Image(systemName: symbol)
-                    .font(.system(size: 13, weight: .medium))
-                    .foregroundStyle(SettingsColors.clay)
-                    .frame(width: 16)
-                    .accessibilityHidden(true)
-                Text(title)
-                    .font(.system(size: 13, weight: .semibold))
-                    .foregroundStyle(SettingsColors.text)
-                    .accessibilityAddTraits(.isHeader)
-                Spacer(minLength: 8)
-                if let badge {
-                    HStack(spacing: 5) {
-                        Circle().fill(badge.color).frame(width: 6, height: 6)
-                        Text(badge.text).font(.system(size: 11.5))
-                    }
-                    .foregroundStyle(badge.color)
-                    .accessibilityElement(children: .combine)
-                }
-            }
-            .padding(.top, 6)
-            .padding(.bottom, 8)
-            content
-        }
-        .padding(.horizontal, 16)
-        .padding(.vertical, 8)
-        .frame(maxWidth: .infinity, alignment: .leading)
-        .background(RoundedRectangle(cornerRadius: 12, style: .continuous).fill(SettingsColors.card))
-        .overlay(RoundedRectangle(cornerRadius: 12, style: .continuous).strokeBorder(SettingsColors.edge, lineWidth: 0.5))
+        VStack(alignment: .leading, spacing: 0) { content }
+            .padding(.horizontal, 16)
+            .padding(.vertical, 4)
+            .frame(maxWidth: .infinity, alignment: .leading)
+            .background(RoundedRectangle(cornerRadius: 12, style: .continuous).fill(SettingsColors.card))
+            .overlay(RoundedRectangle(cornerRadius: 12, style: .continuous).strokeBorder(SettingsColors.edge, lineWidth: 0.5))
     }
 }
 
-/// The hairline between rows (and between a card's header and its first row).
+/// A small status in a row: a dot and a word.
+struct SettingsBadgeView: View {
+    let badge: SettingsBadge
+    var body: some View {
+        HStack(spacing: 5) {
+            Circle().fill(badge.color).frame(width: 6, height: 6)
+            Text(badge.text).font(.system(size: 12))
+        }
+        .foregroundStyle(badge.color)
+        .accessibilityElement(children: .combine)
+    }
+}
+
+/// The hairline between rows.
 struct SettingsHairline: View {
     var body: some View { SettingsColors.separator.frame(height: 0.5).accessibilityHidden(true) }
 }
@@ -266,24 +249,24 @@ struct SettingsRow<Control: View>: View {
     let title: String
     let subtitle: String?
     let warning: Bool   // the subtitle in the warning color
+    let more: String    // the long explanation, behind "More"
+    let open: Binding<Bool>?
+    let line: Bool      // a hairline above it: every row but a card's first
     let control: Control
 
-    init(_ title: String, subtitle: String? = nil, warning: Bool = false, @ViewBuilder control: () -> Control) {
-        self.title = title; self.subtitle = subtitle; self.warning = warning; self.control = control()
+    init(_ title: String, subtitle: String? = nil, warning: Bool = false, more: String = "", open: Binding<Bool>? = nil, line: Bool = true,
+         @ViewBuilder control: () -> Control) {
+        self.title = title; self.subtitle = subtitle; self.warning = warning; self.more = more; self.open = open; self.line = line; self.control = control()
     }
 
     var body: some View {
         VStack(spacing: 0) {
-            SettingsHairline()
-            SettingsRowLayout(hasSubtitle: hasSubtitle) {
+            if line { SettingsHairline() }
+            SettingsRowLayout(hasSubtitle: hasSubtitle, moreOpen: hasMore && open?.wrappedValue == true) {
                 Text(title)
                     .font(.system(size: 13))
                     .foregroundStyle(SettingsColors.text)
-                if let subtitle, hasSubtitle {
-                    Text(subtitle)
-                        .font(.system(size: 11))
-                        .foregroundStyle(warning ? SettingsColors.warn : SettingsColors.tertiaryText)
-                }
+                if hasSubtitle { explanation }
                 styledControl
             }
             .padding(.vertical, 8)
@@ -291,7 +274,30 @@ struct SettingsRow<Control: View>: View {
         }
     }
 
-    private var hasSubtitle: Bool { !(subtitle ?? "").isEmpty }
+    private var hasSubtitle: Bool { !(subtitle ?? "").isEmpty || hasMore }
+    private var hasMore: Bool { open != nil && !more.isEmpty }
+
+    /// The short line with "More" after it, and what "More" opens.
+    private var explanation: some View {
+        VStack(alignment: .leading, spacing: 4) {
+            HStack(alignment: .firstTextBaseline, spacing: 6) {
+                if let subtitle, !subtitle.isEmpty {
+                    Text(subtitle).foregroundStyle(warning ? SettingsColors.warn : SettingsColors.tertiaryText)
+                }
+                if hasMore, let open {
+                    Button(open.wrappedValue ? "Less" : "More") { open.wrappedValue.toggle() }
+                        .buttonStyle(.plain)
+                        .foregroundStyle(SettingsColors.clay)
+                        .fixedSize()
+                        .accessibilityLabel(open.wrappedValue ? "Less about \(title)" : "More about \(title)")
+                }
+            }
+            if hasMore, open?.wrappedValue == true {
+                Text(more).foregroundStyle(SettingsColors.secondaryText).textSelection(.enabled)
+            }
+        }
+        .font(.system(size: 11.5))
+    }
 
     /// Labels are hidden, so give each toggle and picker its own label text:
     /// VoiceOver still reads it.
@@ -309,6 +315,7 @@ struct SettingsRow<Control: View>: View {
 /// ViewThatFits alternatives made a layout pass take minutes).
 private struct SettingsRowLayout: Layout {
     let hasSubtitle: Bool
+    let moreOpen: Bool   // the control stays beside the title instead of the middle of a long text
     private let minTextWidth: CGFloat = 260
     private let gap: CGFloat = 12
 
@@ -338,7 +345,7 @@ private struct SettingsRowLayout: Layout {
             let textH = th + subGap + sh, h = max(textH, c.height)
             out.title = CGRect(x: 0, y: (h - textH) / 2, width: textW, height: th)
             out.subtitle = CGRect(x: 0, y: out.title.maxY + subGap, width: textW, height: sh)
-            out.control = CGRect(x: w - c.width, y: (h - c.height) / 2, width: c.width, height: c.height)
+            out.control = CGRect(x: w - c.width, y: moreOpen ? max((th + subGap + 15 - c.height) / 2, 0) : (h - c.height) / 2, width: c.width, height: c.height)
             out.size = CGSize(width: w, height: h)
         } else if titleIdeal + cGap + c.width <= w {
             let titleW = w - c.width - cGap
@@ -441,24 +448,6 @@ struct SettingsActionBar<Buttons: View>: View {
     }
 }
 
-/// Two columns of cards, each stacked from the top. A pane with one card puts
-/// it straight in the page instead, so it spans the width.
-struct SettingsColumns<Left: View, Right: View>: View {
-    let left: Left
-    let right: Right
-
-    init(@ViewBuilder left: () -> Left, @ViewBuilder right: () -> Right) {
-        self.left = left(); self.right = right()
-    }
-
-    var body: some View {
-        HStack(alignment: .top, spacing: 14) {
-            VStack(spacing: 14) { left }.fixedSize(horizontal: false, vertical: true).frame(minWidth: 0, maxWidth: .infinity, alignment: .top)
-            VStack(spacing: 14) { right }.fixedSize(horizontal: false, vertical: true).frame(minWidth: 0, maxWidth: .infinity, alignment: .top)
-        }
-    }
-}
-
 extension View {
     /// A text or secure field in the mock's look: 26 pt tall, corner radius 6.
     func settingsField() -> some View {
@@ -469,65 +458,5 @@ extension View {
             .frame(height: 26)
             .background(RoundedRectangle(cornerRadius: 6, style: .continuous).fill(SettingsColors.field))
             .overlay(RoundedRectangle(cornerRadius: 6, style: .continuous).strokeBorder(SettingsColors.edge, lineWidth: 0.5))
-    }
-}
-
-/// The top of the window, under the traffic lights: the pane's title, then
-/// one equal icon tab per pane. A pane in `attention` gets an orange dot.
-/// ⌘1 to ⌘7 pick the tabs.
-struct SettingsTabBar: View {
-    @ObservedObject var ui: SettingsUI
-    let attention: Set<SettingsPane>
-    var titleHeight: CGFloat = 28   // the title bar's, so the title lines up with the traffic lights
-
-    var body: some View {
-        let current = ui.pane ?? .now
-        VStack(spacing: 0) {
-            Text(current.title)
-                .font(.system(size: 13, weight: .semibold))
-                .foregroundStyle(SettingsColors.secondaryText)
-                .lineLimit(1)
-                .frame(maxWidth: .infinity)
-                .frame(height: titleHeight)
-                .accessibilityAddTraits(.isHeader)
-            HStack(spacing: 4) {
-                ForEach(Array(SettingsPane.allCases.enumerated()), id: \.element) { i, p in
-                    tab(p, index: i, selected: p == current)
-                }
-            }
-            .padding(.horizontal, 14)
-            .padding(.top, 2)
-            .padding(.bottom, 8)
-        }
-        .background(SettingsColors.bar)
-        .overlay(alignment: .bottom) { SettingsHairline() }
-    }
-
-    private func tab(_ p: SettingsPane, index: Int, selected: Bool) -> some View {
-        let flagged = attention.contains(p)
-        return Button { ui.pane = p } label: {
-            VStack(spacing: 3) {
-                Image(systemName: p.symbol)
-                    .font(.system(size: 20))
-                    .frame(height: 24)
-                    .overlay(alignment: .topTrailing) {
-                        if flagged {
-                            Circle().fill(SettingsColors.warn).frame(width: 7, height: 7).offset(x: 6, y: -1)
-                        }
-                    }
-                Text(p.title)
-                    .font(.system(size: 11.5, weight: selected ? .semibold : .regular))
-                    .lineLimit(1)
-            }
-            .foregroundStyle(selected ? SettingsColors.clayOnSoft : SettingsColors.secondaryText)
-            .frame(maxWidth: .infinity)
-            .padding(.vertical, 6)
-            .background(RoundedRectangle(cornerRadius: 8, style: .continuous).fill(selected ? SettingsColors.claySoft : Color.clear))
-            .contentShape(Rectangle())
-        }
-        .buttonStyle(.plain)
-        .keyboardShortcut(KeyEquivalent(Character(String(index + 1))), modifiers: .command)
-        .accessibilityLabel(p.title + (flagged ? ", needs attention" : ""))
-        .accessibilityAddTraits(selected ? .isSelected : [])
     }
 }

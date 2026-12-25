@@ -2,7 +2,7 @@ import Cocoa
 import EphedrineCore
 import UserNotifications
 
-// Settings › About › "Copy details": see BugReport.swift in EphedrineCore for
+// Settings › General › "Copy details": see BugReport.swift in EphedrineCore for
 // what goes in it and what never does.
 
 let issuesURL = "https://github.com/3xyy/ephedrine/issues/new"

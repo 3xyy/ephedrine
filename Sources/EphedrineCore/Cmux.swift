@@ -28,6 +28,12 @@ public func cmuxEnterArgs(_ id: String, force: Bool) -> [String] {
     ["send-key", "--surface", id] + (force ? ["--force"] : []) + ["enter"]
 }
 
+/// A new line in Claude Code's prompt. Not forced: an open question refuses it.
+public func cmuxNewlineArgs(_ id: String) -> [String] { ["send-key", "--surface", id, "ctrl+j"] }
+/// The text comes through stdin.
+public func cmuxPasteArgs(_ id: String) -> [String] { ["paste", "--surface", id, "--force"] }
+public func cmuxKeyArgs(_ id: String, _ key: String) -> [String] { ["send-key", "--surface", id, "--force", key] }
+
 /// The bottom of a pane, whatever the owner has scrolled to: with --lines,
 /// read-screen takes the last N lines of the whole buffer (scrollback plus the
 /// live screen). cmux captures the whole buffer either way, so a roomy N costs
@@ -52,8 +58,9 @@ public struct CmuxInputState: Equatable {
     public let prompt: Prompt
     public let agent: Bool
     public let terminal: Bool
-    public init(prompt: Prompt, agent: Bool, terminal: Bool) {
-        self.prompt = prompt; self.agent = agent; self.terminal = terminal
+    public let working: Bool
+    public init(prompt: Prompt, agent: Bool, terminal: Bool, working: Bool = false) {
+        self.prompt = prompt; self.agent = agent; self.terminal = terminal; self.working = working
     }
 }
 
@@ -69,7 +76,7 @@ public func parseCmuxInputState(_ output: String) -> CmuxInputState? {
     case "dialog": prompt = .dialog
     default: prompt = .unknown
     }
-    return CmuxInputState(prompt: prompt, agent: d["agent"] as? Bool ?? false, terminal: d["terminal"] as? Bool ?? false)
+    return CmuxInputState(prompt: prompt, agent: d["agent"] as? Bool ?? false, terminal: d["terminal"] as? Bool ?? false, working: d["lifecycle"] as? String == "running")
 }
 
 public enum CmuxTypePurpose: Equatable {
@@ -85,7 +92,8 @@ public enum CmuxLiveTrigger: Equatable {
     case apiError                 // "continue" for an unanswered API error
     case apiErrorAfterOurSleep    // the same, "went to sleep" included: a battery pause slept the Mac
     case limitMenu(LimitChoice)   // this "wait" option of Claude Code's usage-limit menu
-    case limitReset               // "continue" at a plain prompt once a usage limit has reset
+    case limitReset(chatStopped: Bool)   // "continue" once a usage limit has reset; true: its transcript says it stands still
+    case usagePauseOver           // "continue" where Ephedrine stopped a session at a usage level
 
     public var purpose: CmuxTypePurpose {
         if case .limitMenu = self { return .limitMenuAnswer }
@@ -96,7 +104,8 @@ public enum CmuxLiveTrigger: Equatable {
         switch self {
         case .apiError, .apiErrorAfterOurSleep: return "the live screen doesn't show an unanswered API error"
         case .limitMenu: return "menu on screen isn't the usage-limit menu"
-        case .limitReset: return "the live screen isn't the usage limit at a plain prompt"
+        case .limitReset(let known): return "the live screen isn't " + (known ? "at an empty prompt" : "the usage limit at an empty prompt")
+        case .usagePauseOver: return "the live screen isn't a paused session at an empty prompt"
         }
     }
 }
@@ -125,9 +134,10 @@ public func cmuxLiveTailShows(_ trigger: CmuxLiveTrigger, in tail: String) -> Bo
     switch trigger {
     case .apiError, .apiErrorAfterOurSleep:
         return !menuOpen && claudeErrorStatus(text, sleepWasOurs: trigger == .apiErrorAfterOurSleep) == .unanswered
-    case .limitReset:
-        return !menuOpen && usageLimitVisible(text) && claudeUIVisible(text) && !menuVisible(text)
-            && !claudeWorkingVisible(text) && !claudeAutoResumeVisible(text)
+    case .limitReset(let known):
+        return !menuOpen && (known || usageLimitVisible(text)) && limitPromptFree(text)
+    case .usagePauseOver:
+        return !menuOpen && usagePauseAtPrompt(text)
     case .limitMenu(let choice):
         let recent = Array(lines.suffix(25))
         guard let h = recent.lastIndex(where: { usageLimitVisible($0) }) else { return false }
@@ -280,10 +290,14 @@ public func cmuxAccess(exitCode: Int32, output: String) -> CmuxAccess {
 public let cmuxNotConnectedText =
     "Not connected: in cmux, open Settings › Automation, choose Password and set one, then enter it here"
 
+/// A password is saved here, but cmux lets in only what was started inside it.
+/// Seen with Password still chosen in its settings (2026-12-23), so: choose it again.
+public let cmuxDeniedText = "cmux isn't letting Ephedrine in. In cmux, open Settings › Automation and choose Password again"
+
 /// The keychain's answer about the saved cmux password.
 public enum CmuxSavedPassword: Equatable { case none, saved, unreadable(Int32) }
 
-/// The cmux line in Settings › Agents. `access` is the last check's
+/// The cmux line in Settings › Connections. `access` is the last check's
 /// answer (nil: not checked yet), `panes` the terminal tabs it listed.
 public func cmuxStatusText(installed: Bool, running: Bool, password: CmuxSavedPassword, access: CmuxAccess?, panes: Int) -> String {
     if !installed { return "Not installed" }
@@ -296,7 +310,8 @@ public func cmuxStatusText(installed: Bool, running: Bool, password: CmuxSavedPa
     switch access {
     case nil: return "Checking…"
     case .notInstalled: return "Not installed"
-    case .denied, .needsPassword: return cmuxNotConnectedText
+    case .denied: return cmuxDeniedText
+    case .needsPassword: return cmuxNotConnectedText
     case .badPassword: return "Password not accepted"
     case .failed(let why): return "Not connected: \(why)"
     case .ok: return "Connected, \(panes) pane\(panes == 1 ? "" : "s")"

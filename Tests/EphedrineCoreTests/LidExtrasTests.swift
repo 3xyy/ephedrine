@@ -59,9 +59,7 @@ let buds = SavedOutput(uid: "AirPods", name: "AirPods", volume: 0.3, muted: fals
     #expect(try JSONDecoder().decode([SavedOutput].self, from: JSONEncoder().encode(read)) == read)
 }
 @Test func lidExtrasSettings() {
-    let name = "ephedrine-test-\(UUID().uuidString)"
-    let d = UserDefaults(suiteName: name)!
-    d.removePersistentDomain(forName: name)
+    let d = scratchDefaults()
     let s = AppSettings(defaults: d)
     #expect(s.lidMute && s.lidKeyboardOff && !s.lidDockerRule)
     s.lidMute = false; s.lidKeyboardOff = false; s.lidDockerRule = true

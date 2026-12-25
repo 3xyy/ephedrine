@@ -4,7 +4,7 @@ import Foundation
 //
 // Global shortcuts for the menu's main actions, registered with the system
 // hotkey API (no Accessibility permission needed). Changed in Settings ›
-// Shortcuts. The app turns a press into the action (HotkeyCenter).
+// Menu and shortcuts. The app turns a press into the action (HotkeyCenter).
 
 /// A key and modifiers, in the system hotkey API's terms: a virtual key code
 /// and Carbon modifier flags.
@@ -31,12 +31,13 @@ public struct KeyShortcut: Codable, Equatable, Hashable {
 
 /// What a shortcut can do: the menu's main actions.
 public enum ShortcutAction: String, CaseIterable, Codable {
-    case openMenu, needsYou, leaving, stayAwake, keepAwake, settings
+    case openMenu, needsYou, messages, leaving, stayAwake, keepAwake, settings
 
     public var label: String {
         switch self {
         case .openMenu:  return "Open the Ephedrine menu"
         case .needsYou:  return "Go to the agent that needs you, or finished last"
+        case .messages:  return "Open Messages"
         case .leaving:   return "I'm leaving, or I'm back"
         case .stayAwake: return "Stay awake until I turn it off, or turn it off"
         case .keepAwake: return "Turn keeping awake for agents on or off"

@@ -13,7 +13,6 @@ import Foundation
 public enum LimitResumeStep: Equatable, Sendable {
     case wait             // the Mac is napping: decide once it's properly awake
     case missed           // the reset passed while the Mac slept, and the owner woke it: type nothing
-    case claudeContinues  // Claude Code continues by itself
     case type
     case notAtPrompt
 }
@@ -21,15 +20,12 @@ public enum LimitResumeStep: Equatable, Sendable {
 /// `sinceDue`: seconds since the resume time. More than limitWaitGrace is
 /// late: the Mac was asleep. Late, nothing is typed unless Ephedrine made
 /// this wake for it (`wokenForIt`); hours on, the owner is back and may be
-/// doing something else in that session. Claude Code's own "continuing
-/// automatically" counts while it's on time or still showing: a late wake can
-/// find it over, waiting for Enter.
-public func limitResumeStep(sinceDue: TimeInterval, fullyAwake: Bool, wokenForIt: Bool, claudeResumes: Bool,
-                            autoResumeShowing: Bool, atPlainPrompt: Bool) -> LimitResumeStep {
+/// doing something else in that session. For sessions Ephedrine paused itself
+/// (UsagePause); a chat at the limit itself: LimitStop.swift.
+public func limitResumeStep(sinceDue: TimeInterval, fullyAwake: Bool, wokenForIt: Bool, atPlainPrompt: Bool) -> LimitResumeStep {
     let late = sinceDue > limitWaitGrace
     if late && !fullyAwake { return .wait }
     if late && !wokenForIt { return .missed }
-    if claudeResumes && (!late || autoResumeShowing) { return .claudeContinues }
     return atPlainPrompt ? .type : .notAtPrompt
 }
 

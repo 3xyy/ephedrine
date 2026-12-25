@@ -2,48 +2,6 @@ import SwiftUI
 import AppKit
 import EphedrineCore
 
-/// Settings › Shortcuts: one recorder per action, plus reset.
-struct ShortcutsPane: View {
-    @ObservedObject var settings: AppSettings
-    let controller: AppController
-    let now: Date   // re-renders each second, so a shortcut another app took shows up
-
-    var body: some View {
-        VStack(alignment: .leading, spacing: 16) {
-            SettingsBanner(symbol: SettingsPane.shortcuts.symbol, headline: "Shortcuts work from any app",
-                           sentence: "Press one anywhere to run it. Click a shortcut to change it and press the new keys: Esc cancels, Delete clears it.")
-            SettingsCard(symbol: "command", title: "Shortcuts") {
-                ForEach(ShortcutAction.allCases, id: \.self) { a in
-                    let taken = controller.hotkeys.taken.contains(a)
-                    SettingsRow(a.label,
-                                subtitle: taken ? "Another app already uses this one, so it does nothing here. Pick another." : nil,
-                                warning: taken) {
-                        HStack(spacing: 6) {
-                            ShortcutRecorder(shortcut: settings.shortcuts.shortcut(for: a),
-                                             onChange: { settings.shortcuts.set($0, for: a) },
-                                             onRecording: { controller.hotkeys.setSuspended($0, by: "recording") })
-                                .frame(width: 150)
-                            Button {
-                                settings.shortcuts.set(nil, for: a)
-                            } label: { Image(systemName: "xmark.circle.fill") }
-                            .buttonStyle(.plain)
-                            .foregroundStyle(.secondary)
-                            .opacity(settings.shortcuts.shortcut(for: a) == nil ? 0 : 1)
-                            .disabled(settings.shortcuts.shortcut(for: a) == nil)
-                            .help("Clear this shortcut")
-                            .accessibilityLabel("Clear the shortcut for \(a.label)")
-                        }
-                    }
-                }
-                SettingsActionBar(note: "A shortcut needs two of ⌃ ⌥ ⌘ (or an F key on its own), so it never takes a key other apps use.") {
-                    Button("Reset to defaults") { settings.shortcuts.reset() }
-                        .buttonStyle(SettingsButtonStyle())
-                }
-            }
-        }
-    }
-}
-
 /// A button that shows a shortcut and records a new one when clicked.
 struct ShortcutRecorder: NSViewRepresentable {
     let shortcut: KeyShortcut?

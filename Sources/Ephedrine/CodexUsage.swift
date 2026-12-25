@@ -59,7 +59,7 @@ extension AppController {
         guard settings.codexUsage, settings.setupDone, !codexAsking, let binary = codexBinary(),
               fm.fileExists(atPath: "\(home)/.codex"),
               force || codexUsageDue(lastAsked: codexAskedAt, menuOpening: menuOpening, codexWorkedSince: codexWorkedSince,
-                                     resets: codexLimits.compactMap(\.resetsAt), now: Date())
+                                     resets: codexLimits.compactMap(\.resetsAt), every: usagePauseOn ? 180 : 600, now: Date())
         else { return }
         codexAsking = true; codexAskedAt = Date(); codexWorkedSince = false
         DispatchQueue.global(qos: .utility).async { [weak self] in

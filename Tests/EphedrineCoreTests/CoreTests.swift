@@ -1255,12 +1255,7 @@ private let claudeFooter = "\n────────────────�
 
 // ── AppSettings ──
 
-private func freshDefaults() -> UserDefaults {
-    let name = "ephedrine-test-\(UUID().uuidString)"
-    let d = UserDefaults(suiteName: name)!
-    d.removePersistentDomain(forName: name)
-    return d
-}
+private func freshDefaults() -> UserDefaults { scratchDefaults() }
 
 @Test func settingsDefaultsOnEmptySuite() {
     let s = AppSettings(defaults: freshDefaults())
@@ -1429,14 +1424,14 @@ private func freshDefaults() -> UserDefaults {
 @Test func lidHeatAndCapSettings() {
     let d = freshDefaults()
     let s = AppSettings(defaults: d)
-    #expect(s.lidHeatLimit == .hot && s.lidClosedCapHours == 0)   // same as before these existed
+    #expect(s.lidHeatLimit == .hot && s.lidClosedCap == 0)   // same as before these existed
     var changed: [String] = []
     s.onChange = { changed.append($0) }
     s.lidHeatLimit = .warm
-    s.lidClosedCapHours = 4
-    #expect(changed == ["lidHeatLimit", "lidClosedCapHours"])
+    s.lidClosedCap = 5400
+    #expect(changed == ["lidHeatLimit", "lidClosedCap"])
     let b = AppSettings(defaults: d)
-    #expect(b.lidHeatLimit == .warm && b.lidClosedCapHours == 4)
+    #expect(b.lidHeatLimit == .warm && b.lidClosedCap == 5400)
 }
 
 @Test func remoteCheckInSetting() {

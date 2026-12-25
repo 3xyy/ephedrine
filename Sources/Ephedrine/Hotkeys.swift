@@ -2,7 +2,7 @@ import AppKit
 import Carbon.HIToolbox
 import EphedrineCore
 
-/// Registers the global shortcuts (Settings › Shortcuts) with the system
+/// Registers the global shortcuts (Settings › Menu and shortcuts) with the system
 /// hotkey API, which needs no Accessibility permission, and reports presses.
 /// A shortcut another app already registered can't be taken: it goes in
 /// `taken` so Settings can say so. Main thread only.

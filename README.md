@@ -29,7 +29,7 @@
 <p align="center">
   <img src="docs/menu.png" width="300" alt="The Ephedrine menu: a status card, your open sessions, usage bars for Claude and Codex, and the main actions">
   &nbsp;&nbsp;
-  <img src="docs/settings.png" width="560" alt="The Lid closed pane in Settings">
+  <img src="docs/settings.png" width="560" alt="The Settings window">
 </p>
 
 ## Why
@@ -41,12 +41,13 @@ I wanted to start a long Claude Code task, close the lid, and come back to finis
 ### Keep awake while agents work
 
 - Keeps the Mac awake while any Claude Code session is busy, subagents and long tool calls included.
+- A command Claude Code left running in the background (a build, a test run) keeps the Mac awake too, for 2 hours at most. Type your own time in Settings, Keep awake, or pick Off or No limit. The session itself counts as finished, so you still get the sound when the answer is there.
 - Also Codex and OpenCode. Codex has hooks like Claude Code's, so the same setup covers the Codex CLI, the Codex app and T3 Code. OpenCode gets a small plugin. Claude Code inside the Claude desktop app or T3 Code uses Claude Code's own hooks.
 - Other agents (Aider, Gemini CLI, Amp, Cursor Agent, Goose, Copilot CLI and more) count as working while they keep the processor busy. Their terminals no longer count as "a command is running".
 - When an agent asks you something or wants permission and you haven't answered for 6 seconds, you get a notification and a ping. After 5 minutes (30 for a permission) it stops counting as work, so an unanswered question can't keep the Mac awake for hours.
 - When the last session finishes, it waits until you've been idle for your display-sleep time, shows a 10 second warning you can cancel, and sleeps the Mac.
 - "Stay awake" (menu bar menu or Settings) keeps the Mac awake for 30 minutes, 1 or 2 hours, or until you turn it off. "Custom..." takes any number of days, hours and minutes, up to 30 days. While a timer runs the menu has Add 30 minutes, Add 1 hour and Add time, and the menu bar counts down as `1:05:00`, or `2d 3h` once it's more than a day. When the timer runs out you get a notification.
-- "While plugged in", in the same menu, keeps the Mac awake whenever it's on the charger, whether or not anything is working, and goes back to normal when you unplug it. The screen stays on too, so the Mac doesn't lock by itself, and with lid-closed mode set up you can shut the lid. Settings, Sleep has a switch for each of those. "I'm leaving" and a Mac that gets too hot still win.
+- "While plugged in", in the same menu, keeps the Mac awake whenever it's on the charger, whether or not anything is working, and goes back to normal when you unplug it. The screen stays on too, so the Mac doesn't lock by itself, and with lid-closed mode set up you can shut the lid. Settings, Battery has a switch for each of those. "I'm leaving" and a Mac that gets too hot still win.
 - If a `caffeinate` you started by hand has been running for 10 minutes with nothing to end it, the menu says so and can stop it. One with a time limit, or one a coding agent started, is left alone.
 
 ### Lid closed
@@ -68,9 +69,20 @@ Optional. Close the lid and your agents keep going. A minute after they finish, 
 Optional, for Terminal.app and cmux.
 
 - Types `continue` when a session stops on an API error. If the network is down it waits for it to come back, then types it within seconds.
-- Waits out a usage limit that resets within 6 hours and resumes after it. On battery it only stays awake for the last hour with the lid open, but if you close the lid while you're at the Mac it holds the wait until the reset. If the Mac falls asleep before that with the lid open, Ephedrine tries to wake it at its first nap after the reset (a sleeping Mac stirs every few minutes) and then types `continue`. With "I'm leaving" on it does the same, keeping your apps paused and the screen off. It doesn't try at the battery limit or with the lid shut, and the log says so when a wait is lost.
+- Waits out a usage limit that resets within 6 hours. 25 seconds after the reset it types `continue` in every Claude Code chat that stopped there, checks that each one went on, and tries again if not. If it can't (you have a half-typed message there, say), you get a notification. The menu shows how many chats wait and until when. On battery it only stays awake for the last hour with the lid open, but if you close the lid while you're at the Mac it holds the wait until the reset. If the Mac falls asleep before that with the lid open, Ephedrine tries to wake it at its first nap after the reset (a sleeping Mac stirs every few minutes) and then types `continue`. With "I'm leaving" on it does the same, keeping your apps paused and the screen off. It doesn't try at the battery limit or with the lid shut, and the log says so when a wait is lost.
+- Continues sessions that were [paused at a usage level](#pausing-at-a-usage-level) once the 5-hour limit has reset.
 - Notices Claude working on screen when no hook fires.
 - cmux needs one extra step, described in the [cmux](#cmux) section. If Ephedrine can't read the cmux password you saved (an update can lock it out), it tells you once.
+
+### Pausing at a usage level
+
+Optional, off by default. Pick a level for the 5-hour limit, the weekly limit or both (Settings, Usage limits), and your agents stop there, so there's some left for you.
+
+- Each session finishes the step it's on and stops before the next one. Nothing is cut off halfway, and the session says why it stopped.
+- After the 5-hour limit resets, Ephedrine types `continue` in the Claude Code sessions it stopped in Terminal and cmux. For the others you get a notification. While it waits it keeps the Mac awake by the same rules as waiting out a usage limit.
+- After a weekly reset nothing goes on by itself. You get a notification, and the menu can continue them.
+- To go on sooner, send a message in one session, or use "Let Claude Code go on anyway" in the menu for all of them. It then doesn't pause at that limit again until it has reset.
+- Claude Code pauses at Claude's limits and Codex at its own. Codex is told to stop and waits for you after the reset. OpenCode isn't paused.
 
 ### Your sessions
 
@@ -78,13 +90,37 @@ The menu lists the Claude Code, Codex and OpenCode sessions that are open: worki
 
 Sessions show up here after their next prompt, once `ephedrine setup` has put the new hooks in.
 
+### Messages
+
+Everything Claude Code said to you, from every session, in one window: "Messages…" in the menu. It's for the question, command or answer you'd otherwise find an hour later in some tab. It shows what you haven't read or done yet, the oldest on top and the newest at the bottom. What you've read, answered or run goes away by itself and stays in **Everything**.
+
+- **Waiting for you** stays at the top wherever you scroll: questions, plans and commands from every session. Each one stays until you answer it, run it, put it off or mark it as read.
+- **Run** on a command types it into that session with Claude Code's `!`, so its output lands in the chat and Claude goes on from there. Ephedrine runs only what's in the message, word for word, and presses Enter only after the prompt shows all of it. Commands with `sudo` ask for your password, so those you can only copy.
+- When a message gives you a command to run and you aren't in Messages, you get a notification 30 seconds later, or as soon as that session's turn has ended. Clicking it opens that message.
+- You get the same notification when a session stopped with an error, like a lost connection. It stands still until someone writes there, so its message has a **Continue** button. While Ephedrine still tries `continue` there itself (see [Terminal and cmux helpers](#terminal-and-cmux-helpers)), it doesn't bother you.
+- Answer a question by clicking its options or in your own words. When Claude asks you to reply with a certain word, or ends with "Want me to…?", there's a button for that answer.
+- Read a plan and decide on it: the buttons are the ones Claude Code offers for it at that moment. Or comment on its lines and send it back with what should change. If the plan has changed since you read it, nothing is sent and you see the new one.
+- Reply to any session from the box below. Select words in a message to comment on them, collect several comments and send them together. What you haven't sent is kept, and the list shows which session has a draft.
+- Click a file a message names to read it right there: Markdown drawn, code with its line numbers, pictures as pictures. Comment on its words or lines like in a message, and see what changed since you last opened it. If the file is gone, you get it the way Claude wrote it.
+- **Files** and **Changes** are next to a session's name. Files has every document and picture that session wrote or named, and the links from its messages. Changes shows each file it changed line by line, with the changed words marked, side by side if you like: in the whole session, since your last message, or everything in the folder that git says isn't committed. Tick off what you've looked at; the tick goes away when the file changes again. Click a line's number to comment on it.
+- **For you** has the final answers, subagents' reports and errors you haven't read. A session that stopped with an error stays until it goes on. **Everything** has all of it: what you've read, which files changed, and what Claude said and ran on the way, including the short summaries Claude Code shows between its steps. A session with nothing new opens as the whole chat.
+- A dot means unread. A message counts as read once you've had it in front of you down to its end, so a long one that's cut off stays until you open it or mark it. It stays while you're looking and is gone when you come back. Reply, copy and "Mark as read" show when you point at a message or right-click it. You can mark it unread again in Everything. "Later" takes any time you type (`45m`, `fri 9:00`). All of it can be undone.
+- Search looks in every message, command and output, with "phrases in quotes".
+- "Go to session" brings its window to the front. For a closed session you get the command that opens it again.
+
+Ephedrine can type only into cmux so far. For sessions in Terminal and elsewhere it copies your reply or the command and brings the window up, and you paste it. If something is typed in the session's prompt already, it leaves that alone and tells you.
+
+"Open in browser" (behind the "…" button) shows the same page in your browser, served on `127.0.0.1` from when you open it until you close it in Settings, quit Ephedrine, or 12 hours pass without it being used. No other device can reach it, the link works once, and requests from other websites are refused.
+
+A line of a chat Ephedrine can't read is counted and shown, never left out quietly. Only Claude Code's chats are in there so far, not Codex's or OpenCode's.
+
 ### Usage meter
 
 Your Claude session and weekly limits show in the menu, with an alert at a level you pick, once per limit until it resets. A mark on each bar shows how far through the 5 hours or 7 days you are ("Now: 4 hr 21 min of 5 hr", "Now: day 2 of 7"), so a bar past the mark means you're using it faster than it refills. When you are, the line under it says when you'd run out at that pace. While the menu is open the marks keep moving and the numbers refresh every minute.
 
 If you use Codex, its limits show below Claude's with the same marks and the same alert. Ephedrine asks the Codex CLI for them (`codex app-server`), when you open the menu and every ten minutes while Codex works. Codex signs in by itself; Ephedrine doesn't see that sign-in. A switch in Settings turns it off.
 
-The numbers can also sit next to the menu bar icon: the session, the week, or both (Settings, General, off to begin with). They turn orange, then red, as you get close.
+The numbers can also sit next to the menu bar icon: the session, the week, or both (Settings, Usage limits, off to begin with). They turn orange, then red, as you get close.
 
 "This week by session" in the menu shows which sessions used the most since your week began, and clicking one copies the command that reopens it. It adds up the transcripts Claude Code and Codex keep on this Mac, so it's each session's share of what you used here, not of your whole limit: claude.ai and other computers aren't in it. Neither company says how a limit weighs tokens. For Claude, Ephedrine weighs them by their API price, so take it as a good estimate.
 
@@ -103,7 +139,7 @@ The icon is a coffee cup with Claude's spark as the steam. In Settings you can h
 
 ### Keyboard shortcuts
 
-Shortcuts work from any app. ⌃⌥⌘E opens the menu and ⌃⌥⌘L is "I'm leaving" (press it again for "I'm back"). You can also give a shortcut to Stay awake (until you turn it off, or off again), to turning keep-awake for agents on or off, to going to the agent that needs you, and to Settings. Change or clear any of them in Settings, Shortcuts. A shortcut needs two of ⌃ ⌥ ⌘ (or an F key on its own) so it never takes a key other apps use, and if another app already has one, Settings says so. No extra permission is needed.
+Shortcuts work from any app. ⌃⌥⌘E opens the menu and ⌃⌥⌘L is "I'm leaving" (press it again for "I'm back"). You can also give a shortcut to Stay awake (until you turn it off, or off again), to turning keep-awake for agents on or off, to going to the agent that needs you, and to Settings. Change or clear any of them in Settings, Menu and shortcuts. A shortcut needs two of ⌃ ⌥ ⌘ (or an F key on its own) so it never takes a key other apps use, and if another app already has one, Settings says so. No extra permission is needed.
 
 ### Sounds
 
@@ -138,7 +174,7 @@ Lid-closed mode and the Terminal helpers are optional and live in Settings. The 
 
 ## Using it
 
-Open the menu from the menu bar icon or with ⌃⌥⌘E. Open Settings with ⌘, from the menu.
+Open the menu from the menu bar icon or with ⌃⌥⌘E. Open Settings with ⌘, from the menu. It has a search (⌘F), and wherever a setting is a number or a time you can type your own, like `83%` or `3h 20m`.
 
 | Pane | What's there |
 |---|---|
@@ -146,20 +182,20 @@ Open the menu from the menu bar icon or with ⌃⌥⌘E. Open Settings with ⌘,
 | General | The on/off switch, extra things to stay awake for (a running Terminal command, `top` or `tail -f`, SSH, downloads, Claude busy in Terminal), Open at login, the App Nap switch, and the menu bar icon: its colors (match the menu bar, an orange spark, or colored by state) and whether your usage limits show beside it |
 | Sleep | What happens when your agents finish (sleep once you're away, always sleep, or nothing), how long to wait, battery or adapter only, staying awake while plugged in, the battery limit for everything (down to 80, 50, 30, 20 or 10%, or only on the charger), and the level where Low Power Mode comes on |
 | Lid closed | Lid-closed mode, Remote Control check-ins, the screen lock, pausing apps, mute, keyboard light, Docker, Low Power Mode, the browser warning, the iPhone hotspot, and when to sleep anyway: heat, and how long the lid can stay shut |
-| Agents | Retry after API errors, continue after a usage limit resets, continue after a network outage (tmux), cmux, usage alerts |
+| Agents | Retry after API errors, continue after a usage limit resets, pause at a usage level, continue after a network outage (tmux), cmux, usage alerts |
 | Away | Apps "I'm leaving" never pauses, and apps it always pauses. Terminals, code editors, browsers, Xcode, Simulator, call apps and password managers are already on the first list |
 | Shortcuts | The keyboard shortcuts: record a new one, clear one, or reset them all |
 | Sounds | The on/off switch for sounds, and which sound plays for what |
 
 About has the permissions, the update check and the log. If something goes wrong, "Copy details" there copies your versions, power, lid and settings for a bug report, without the names of your apps, folders or networks.
 
-The heat setting uses macOS's thermal pressure level (Warm, Hot, Very hot) because apps can't read a temperature in degrees. The pane shows the current level.
+The heat setting uses macOS's thermal pressure level (Warm, Hot, Very hot) because apps can't read a temperature in degrees. Settings shows the current level.
 
 ## How it works
 
 ### Knowing an agent is working
 
-Claude Code runs a small hook script when you send a prompt, around every tool call, when a subagent starts and ends, and when it stops. The script keeps a marker file per session in `~/.claude/ephedrine/sessions` holding an expiry time, and the app checks every 3 seconds. A tool call or a subagent gets a two hour lease so a long build or agent can't time out halfway; the next hook shortens it again. A background agent stays counted after the main turn ends, until it finishes. Esc and Ctrl-C end a session's turn at once with Claude Code 2.1.335 or later; an older one fires no hook for them, so a cancelled prompt just expires (or press "Stop waiting" in Settings, Now).
+Claude Code runs a small hook script when you send a prompt, around every tool call, when a subagent starts and ends, and when it stops. The script keeps a marker file per session in `~/.claude/ephedrine/sessions` holding an expiry time, and the app checks every 3 seconds. A tool call or a subagent gets a two hour lease so a long build or agent can't time out halfway; the next hook shortens it again. A background agent stays counted after the main turn ends, until it finishes. For a background command the script notes when it was first seen, never the command itself; that mark goes at the end of the turn Claude Code starts once the command is done. Esc and Ctrl-C end a session's turn at once with Claude Code 2.1.335 or later; an older one fires no hook for them, so a cancelled prompt just expires (or press "Stop waiting" in Settings, Now).
 
 A session waiting for you gets a `~wait` marker from Claude Code's notification hook, Codex's permission hook or OpenCode's events, and any later hook of that session clears it. Approving a command fires no hook until the command is done, so once you've typed in a terminal, an editor or an agent's own app, a permission no longer shows as waiting, and any touch of the Mac keeps the session counted as working: a build you just approved is never mistaken for one that wasn't.
 
@@ -187,7 +223,7 @@ The last two let it turn Low Power Mode on for the battery while it keeps the Ma
 
 ## Privacy and permissions
 
-Nothing is requested until you click its button on the setup screen. You can reopen that screen from Settings → About.
+Nothing is requested until you click its button on the setup screen. You can reopen that screen from Settings → General.
 
 | Permission | What it's for |
 |---|---|
@@ -201,11 +237,15 @@ Everything Ephedrine writes lives in `~/.claude/ephedrine`. That folder is reada
 
 Session names and "This week by session" come from the transcripts in `~/.claude/projects` and `~/.codex/sessions`. Ephedrine reads those on your Mac when you open the menu, and nothing from them is sent anywhere.
 
-Besides the usage meter, the only network request is an update check: every 6 hours Ephedrine reads the Homebrew formula (`raw.githubusercontent.com/3xyy/homebrew-tap/main/Formula/ephedrine.rb`) and shows "Update available" at the top of the menu when it installs a newer version. Turn it off in Settings → About.
+The Messages window reads the same Claude Code transcripts, and so does its count in the menu, every 20 seconds. Ephedrine keeps no copy of a message and never puts one, or a command, in the log. A plan that waits for you is read from its file in `~/.claude/plans`, because that's the version Claude Code asks you about. In `~/.claude/ephedrine/messages.json` it saves which messages are read or put off, by their ids, and replies you've started but not sent, with the words you quoted. It also saves when you last opened a file there and which changes you ticked off. To stop the reading in the background, turn "Count in the menu" off under Settings → Messages.
+
+Ephedrine reads a file from a session only when you click on it, and only one that session named or changed. The lists under Files and Changes come from the transcripts. "Not committed" is different: it runs `git` in that session's folder and reads the new files there. That happens only while you have it open. It changes nothing in the repository, doesn't go online, and leaves out hooks and diff tools the repository has set up. The first time it's in Documents, Desktop or Downloads, macOS asks you whether Ephedrine may. "Open" is there for documents and pictures only, never for something that could run.
+
+Besides the usage meter, the only network request is an update check: every 6 hours Ephedrine reads the Homebrew formula (`raw.githubusercontent.com/3xyy/homebrew-tap/main/Formula/ephedrine.rb`) and shows "Update available" at the top of the menu when it installs a newer version. Turn it off in Settings → General.
 
 The app is ad-hoc signed because I don't have an Apple Developer ID. macOS ties Terminal control and the keychain's Always Allow to the exact build, so after an upgrade it asks for those two again.
 
-The same goes for a cmux or hotspot password you saved: after an upgrade Ephedrine can't read it until you type it again, and until then it isn't watching cmux. If you'd rather not retype it, turn on "Keep saved passwords across updates" in Settings, Agents. Ephedrine then keeps a second copy in your keychain that macOS's own `security` tool can read, which no upgrade changes. The trade-off is that any program running as you can read that copy the same way without being asked, so it's off unless you turn it on. Turning it off removes the copies.
+The same goes for a cmux or hotspot password you saved: after an upgrade Ephedrine can't read it until you type it again, and until then it isn't watching cmux. If you'd rather not retype it, turn on "Keep saved passwords across updates" in Settings, Connections. Ephedrine then keeps a second copy in your keychain that macOS's own `security` tool can read, which no upgrade changes. The trade-off is that any program running as you can read that copy the same way without being asked, so it's off unless you turn it on. Turning it off removes the copies.
 
 One private API is involved: `SACLockScreenImmediate` (login.framework) locks the screen when the lid closes. If a macOS update removes it, that feature logs an error and everything else carries on. (DisplayServices is only used to put the brightness back if an older version was interrupted while it had dimmed the screen.)
 
@@ -223,6 +263,7 @@ Ephedrine answers `ephedrine://` links, so Raycast, Shortcuts, a script or `open
 | `ephedrine://stay-awake/off` | Turn Stay awake off |
 | `ephedrine://away/on`, `/off`, `/toggle` | I'm leaving, I'm back |
 | `ephedrine://keep-awake/on`, `/off`, `/toggle` | The main "keep awake while agents work" switch |
+| `ephedrine://messages` | Open Messages |
 | `ephedrine://settings` | Open Settings |
 
 For example `open "ephedrine://stay-awake?minutes=60"`. Anything else is refused and logged. A browser asks before it opens one of these, and none of them can change a setting other than the main switch or run anything. When a link turns the main switch off you get a notification with a button to turn it back on.
@@ -235,7 +276,7 @@ While it runs, Ephedrine keeps `~/.claude/ephedrine/status.json` (readable only 
 <details>
 <summary>Pausing apps</summary>
 
-"I'm leaving" and the lid pause stop every regular app except the ones on the keep-running list. Pausing an app also pauses the helper processes it started (Electron apps have several), and they all come back together. The Away pane has an "Always pause" list for apps that should stop even if they'd normally be kept running. Any app that is hosting Claude Code, such as a terminal or an editor, is never paused. Docker Desktop is never paused by this rule either, only by the Docker option under [With the lid shut](#with-the-lid-shut).
+"I'm leaving" and the lid pause stop every regular app except the ones on the keep-running list. Pausing an app also pauses the helper processes it started (Electron apps have several), and they all come back together. Settings, I'm leaving has an "Always pause these" list for apps that should stop even if they'd normally be kept running. Any app that is hosting Claude Code, such as a terminal or an editor, is never paused. Docker Desktop is never paused by this rule either, only by the Docker option under [With the lid shut](#with-the-lid-shut).
 
 </details>
 
@@ -245,7 +286,7 @@ While it runs, Ephedrine keeps `~/.claude/ephedrine/status.json` (readable only 
 
 These happen while lid-closed mode keeps the Mac awake with the lid shut and no external display, whether for an agent, for Stay awake or because it's plugged in, and are undone when you open the lid or Ephedrine quits. A Remote Control check-in counts too: for its 2-minute window apps are paused and the sound is muted, if you have those on, and Low Power Mode and the Docker pause only start if the check-in turns into work. If the app crashes, a watchdog undoes what a shell can, and the next launch finishes the rest.
 
-- Low Power Mode comes on to save battery. It also comes on when the battery drops below the level you pick (50, 40 or 30%, or never), and when the Mac gets hot. Once the heat or low battery has passed, it stays on for up to 5 more minutes while Ephedrine is still keeping the Mac awake, so it doesn't flip on and off. While you're on battery under that level it leaves Low Power Mode on, even after it stops keeping the Mac awake or quits, and turns it off once you plug in. It only turns off a Low Power Mode Ephedrine turned on, never one you set yourself. At critical heat Ephedrine stops keeping the Mac awake at all and says so in a notification, until it cools down. This needs the lid setup re-run once, as described under [Lid mode and the sudo rule](#lid-mode-and-the-sudo-rule).
+- Low Power Mode comes on to save battery. It also comes on when the battery drops below the level you pick (any from 5 to 99%, or never), and when the Mac gets hot. Once the heat or low battery has passed, it stays on for up to 5 more minutes while Ephedrine is still keeping the Mac awake, so it doesn't flip on and off. While you're on battery under that level it leaves Low Power Mode on, even after it stops keeping the Mac awake or quits, and turns it off once you plug in. It only turns off a Low Power Mode Ephedrine turned on, never one you set yourself. At critical heat Ephedrine stops keeping the Mac awake at all and says so in a notification, until it cools down. This needs the lid setup re-run once, as described under [Lid mode and the sudo rule](#lid-mode-and-the-sudo-rule).
 - The sound is muted and comes back when you open the lid. If you unmuted it yourself in between, it's left alone.
 - The keyboard light goes off. That uses a private macOS interface, so on a macOS version where it doesn't match, Ephedrine skips it and Settings says so.
 - Docker Desktop is paused, if you turn that on (it's off by default), but only when no container is running. Ephedrine asks Docker twice, and if it doesn't answer, Docker keeps running.
@@ -256,7 +297,7 @@ These happen while lid-closed mode keeps the Mac awake with the lid shut and no 
 <details>
 <summary>Network outages and tmux nudges</summary>
 
-Ephedrine notices when the network drops and shows the length of the last gap in the menu. After an outage of 90 seconds or more, it can type `continue` into tmux panes you chose, in the Agents pane in Settings. A pane only gets typed into after you mark it by running this in tmux:
+Ephedrine notices when the network drops and shows the length of the last gap in the menu. After an outage of 90 seconds or more (you can change that), it can type `continue` into tmux panes you chose in Settings, Connections. A pane only gets typed into after you mark it by running this in tmux:
 
 ```sh
 tmux set-option -p -t <pane> @ephedrine-nudge on
@@ -270,14 +311,14 @@ Settings shows the command with your pane filled in. Panes that are dead, in cop
 <details>
 <summary>cmux</summary>
 
-cmux is on the keep-running list, so it keeps going while you're away. For the Terminal helpers to work there too (typing `continue`, waiting out a usage limit, noticing Claude is busy), set cmux's Automation setting to Password mode, then type that password in Settings, Agents, cmux. Ephedrine keeps it in your keychain and hands it to cmux's command line through an environment variable. Until then Settings says "Not connected" and only Terminal.app is used. It only types into an empty Claude Code prompt or its limit menu, the same as in Terminal.
+cmux is on the keep-running list, so it keeps going while you're away. For the Terminal helpers to work there too (typing `continue`, waiting out a usage limit, noticing Claude is busy), set cmux's Automation setting to Password mode, then type that password in Settings, Connections, cmux. Ephedrine keeps it in your keychain and hands it to cmux's command line through an environment variable. Until then Settings says "Not connected" and only Terminal.app is used. It only types into an empty Claude Code prompt or its limit menu, the same as in Terminal.
 
 </details>
 
 <details>
 <summary>iPhone hotspot</summary>
 
-If you put your phone's hotspot name and password in the Lid closed pane, Ephedrine joins it when Wi-Fi drops while it is keeping the Mac awake, so a long task doesn't stall on a lost connection. It tries after 5 seconds, then 10, 20 and 30, then every 30. It doesn't try when Wi-Fi is switched off or Ethernet is working. The password goes in your login keychain. If it can't be read, which can happen after reinstalling, Ephedrine skips the join and the menu asks you to enter it again. macOS needs Location allowed before it shows apps any Wi-Fi names, so Ephedrine asks the first time you save. On the iPhone side, set System Settings, Wi-Fi, Ask to join hotspots to Automatically.
+If you put your phone's hotspot name and password in Settings, Connections, Ephedrine joins it when Wi-Fi drops while it is keeping the Mac awake, so a long task doesn't stall on a lost connection. It tries after 5 seconds, then 10, 20 and 30, then every 30. It doesn't try when Wi-Fi is switched off or Ethernet is working. The password goes in your login keychain. If it can't be read, which can happen after reinstalling, Ephedrine skips the join and the menu asks you to enter it again. macOS needs Location allowed before it shows apps any Wi-Fi names, so Ephedrine asks the first time you save. On the iPhone side, set System Settings, Wi-Fi, Ask to join hotspots to Automatically.
 
 </details>
 
@@ -312,7 +353,9 @@ Run `ephedrine status`.
 - Typing "continue" after an error and usage-limit resume are for Claude Code only. Codex and OpenCode retry on their own.
 - An agent without hooks is judged by processor use, so one waiting a long time on a slow model with nothing on screen moving can look idle.
 - Usage-limit resume answers Claude Code's menu by option label. If the wording changes it leaves the menu alone and says so in the log.
+- Which chats stopped at a limit, and whether they went on since, is read from their transcripts, so a notice that scrolled away or a restart of Ephedrine doesn't matter.
 - Weekly limits are never waited out, so the Mac isn't held awake for days.
+- Pausing at a usage level needs the hooks and Ephedrine running. Usage is checked every 3 minutes, and a long step or an answer without tool calls runs to its end, so it can go a little past the level. A `claude -p` run is stopped too, and nothing continues it.
 
 ## Uninstall
 
@@ -332,7 +375,7 @@ scripts/build.sh          # rebuild and relaunch after a change
 swift test                # needs full Xcode for the Testing framework
 ```
 
-The decision logic (hook markers, terminal text parsing, lid-closed rules, usage parsing, settings) lives in `Sources/EphedrineCore` and has unit tests. `Sources/Ephedrine` is the app around it.
+The decision logic (hook markers, terminal text parsing, lid-closed rules, usage parsing, settings) lives in `Sources/EphedrineCore` and has unit tests. `Sources/Ephedrine` is the app around it. The Messages page is in `Resources/Messages`; `Tests/MessagesPage/run.sh` walks through it with made-up chats, without showing anything on your screen.
 
 To stop macOS re-asking for permissions after every rebuild, create a self-signed code-signing certificate called "Ephedrine Dev" in Keychain Access (Certificate Assistant → Create a Certificate). The build scripts use it automatically, or set `CODESIGN_IDENTITY` to another one. `scripts/build.sh` also refreshes LaunchServices on every build, so Finder and the Dock pick up a changed icon.
 
@@ -341,5 +384,7 @@ To try the lid features with the lid open, build the simulation variant with `LI
 ## Credits and license
 
 Many of the lid-shut features started as ideas from Insomnia by Krish Garg (github.com/krishhgg/Insomnia), MIT licensed.
+
+How the Messages window puts off, marks as read, undoes and collects comments follows Plannotator by backnotprop (github.com/backnotprop/plannotator), MIT or Apache 2.0 licensed.
 
 MIT. Not affiliated with Anthropic; Claude and Claude Code are trademarks of Anthropic.

@@ -9,17 +9,6 @@ struct AutoContinueState {
     var lastTryAt: Date? = nil   // last "continue" typed
 }
 
-/// One tab's usage-limit wall, from first sighting until the limit text
-/// leaves the screen.
-struct LimitEpisode {
-    var menuHandled = false     // answered (or deliberately skipped) Claude Code's limit menu
-    var otherMenuNoted = false  // logged that another menu (not the limit one) was open
-    var claudeResumes = false   // Claude Code continues by itself at reset, so type nothing
-    var resumeAt: Date?         // reset + 1 min; set only when within limitWaitCap
-    var noted = false           // logged why we're not waiting
-    var resumed = false         // reset passed and was handled
-}
-
 /// Where a scanned tab lives: a Terminal.app tab, or a cmux surface (Cmux.swift).
 enum TabSource: Equatable { case terminal(tty: String), cmux(surfaceID: String) }
 
@@ -116,8 +105,11 @@ func sendToTab(_ text: String, _ source: TabSource, trigger: CmuxLiveTrigger, ca
     case .terminal(let tty):
         guard canTypeNow() else { return .notAwake }
         sendToTerminal(text, tty: tty)
+        MessagesFeed.shared.typedContinue()
         return .typed
     case .cmux(let id):
-        return sendToCmux(text, surfaceID: id, trigger: trigger, canTypeNow: canTypeNow)
+        let result = sendToCmux(text, surfaceID: id, trigger: trigger, canTypeNow: canTypeNow)
+        if case .typed = result { MessagesFeed.shared.typedContinue() }
+        return result
     }
 }

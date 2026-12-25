@@ -6,17 +6,13 @@ private let t0 = Date(timeIntervalSince1970: 2_000_000)
 
 // ── What to do about a resume whose time has come ──
 
-private func resume(sinceDue: TimeInterval = 10, fullyAwake: Bool = true, wokenForIt: Bool = false, claudeResumes: Bool = false,
-                    autoResumeShowing: Bool = false, atPlainPrompt: Bool = true) -> LimitResumeStep {
-    limitResumeStep(sinceDue: sinceDue, fullyAwake: fullyAwake, wokenForIt: wokenForIt, claudeResumes: claudeResumes,
-                    autoResumeShowing: autoResumeShowing, atPlainPrompt: atPlainPrompt)
+private func resume(sinceDue: TimeInterval = 10, fullyAwake: Bool = true, wokenForIt: Bool = false, atPlainPrompt: Bool = true) -> LimitResumeStep {
+    limitResumeStep(sinceDue: sinceDue, fullyAwake: fullyAwake, wokenForIt: wokenForIt, atPlainPrompt: atPlainPrompt)
 }
 
 @Test func aResumeOnTimeTypesAtAPlainPrompt() {
     #expect(resume() == .type)
     #expect(resume(atPlainPrompt: false) == .notAtPrompt)
-    // Claude Code said it continues by itself: nothing to type.
-    #expect(resume(claudeResumes: true) == .claudeContinues)
     // Still on time at the end of the grace.
     #expect(resume(sinceDue: limitWaitGrace) == .type)
 }
@@ -24,7 +20,7 @@ private func resume(sinceDue: TimeInterval = 10, fullyAwake: Bool = true, wokenF
 @Test func aResetTheMacSleptThroughIsNotTypedWhenTheOwnerWakesIt() {
     // Hours later the owner is back and may be doing something else there.
     #expect(resume(sinceDue: limitWaitGrace + 1) == .missed)
-    #expect(resume(sinceDue: 6 * 3600, claudeResumes: true) == .missed)
+    #expect(resume(sinceDue: 6 * 3600) == .missed)
 }
 
 @Test func noLateVerdictWhileTheMacNaps() {
@@ -37,10 +33,6 @@ private func resume(sinceDue: TimeInterval = 10, fullyAwake: Bool = true, wokenF
 @Test func aResumeEphedrineWokeTheMacForIsTyped() {
     #expect(resume(sinceDue: 900, wokenForIt: true) == .type)
     #expect(resume(sinceDue: 900, wokenForIt: true, atPlainPrompt: false) == .notAtPrompt)
-    // Claude Code's own "continuing automatically" is still counting down: leave it.
-    #expect(resume(sinceDue: 900, wokenForIt: true, claudeResumes: true, autoResumeShowing: true, atPlainPrompt: false) == .claudeContinues)
-    // It missed its own moment while asleep (2026-11-13: "Usage limit has reset · Press enter to continue").
-    #expect(resume(sinceDue: 900, wokenForIt: true, claudeResumes: true) == .type)
 }
 
 // ── Waking the Mac for it ──

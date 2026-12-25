@@ -259,9 +259,7 @@ private let wentToSleepScreen = """
 }
 
 @Test func pausingClaudeAtTheLimitIsOnByDefault() {
-    let name = "ephedrine-test-\(UUID().uuidString)"
-    let d = UserDefaults(suiteName: name)!
-    d.removePersistentDomain(forName: name)
+    let d = scratchDefaults()
     let s = AppSettings(defaults: d)
     #expect(s.batteryPauseClaude)
     s.batteryPauseClaude = false

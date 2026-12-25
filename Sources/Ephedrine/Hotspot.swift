@@ -4,7 +4,7 @@ import CoreLocation
 import UserNotifications
 import EphedrineCore
 
-// ── Joining the owner's iPhone hotspot when Wi-Fi drops (Settings › Lid) ──
+// ── Joining the owner's iPhone hotspot when Wi-Fi drops (Settings › Connections) ──
 // The name is a plain setting; the password is a keychain item that is read
 // without ever showing a dialog, and is never logged or put in a notification.
 
@@ -110,7 +110,7 @@ extension AppController {
                 hotspotNotified = true
                 let c = UNMutableNotificationContent()
                 c.title = "Couldn't join your hotspot"
-                c.body = "Ephedrine can't read the saved password. Enter it again in Settings, Lid closed."
+                c.body = "Ephedrine can't read the saved password. Enter it again in Settings, Connections."
                 UNUserNotificationCenter.current().add(UNNotificationRequest(identifier: "ka_hotspot", content: c, trigger: nil))
             }
         } else if let result {
@@ -118,7 +118,7 @@ extension AppController {
         }
     }
 
-    /// Settings › Lid, when it opens: look at the saved password again, off the main thread.
+    /// Settings › Connections, when it opens: look at the saved password again, off the main thread.
     func refreshHotspot() {
         let ssid = hotspotName
         guard !ssid.isEmpty else { hotspotPassword = .ok; return }
@@ -186,7 +186,7 @@ extension AppController {
         }
     }
 
-    /// The hotspot line in Settings › Lid.
+    /// The hotspot line in Settings › Connections.
     var hotspotStatus: String {
         guard !hotspotName.isEmpty else { return "Not set" }
         switch hotspotPassword {

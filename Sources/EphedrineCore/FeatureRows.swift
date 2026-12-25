@@ -16,7 +16,7 @@ public struct FeatureRow: Equatable {
 /// `noPasswordInCmux`: a password is saved here but cmux has none set.
 /// `notWatched`: nothing reads cmux (no retries, limit waits or busy check), so no answer is coming.
 public enum CmuxRowState: Equatable {
-    case notInstalled, notRunning, noPassword, unreadablePassword, checking, badPassword, noPasswordInCmux, notWatched, failed, connected(Int)
+    case notInstalled, notRunning, noPassword, unreadablePassword, checking, badPassword, noPasswordInCmux, denied, notWatched, failed, connected(Int)
 }
 
 /// The cmux row's state from what Ephedrine last saw. `access` is the last
@@ -34,7 +34,8 @@ public func cmuxRowState(installed: Bool, running: Bool, password: CmuxSavedPass
     case .ok?: return .connected(panes)
     case .badPassword?: return .badPassword
     case .needsPassword?: return .noPasswordInCmux   // we sent one, so cmux has none set
-    default: return .failed   // denied, failed, gone
+    case .denied?: return .denied
+    default: return .failed   // failed, gone
     }
 }
 
@@ -45,6 +46,7 @@ public func cmuxMenuWarning(_ state: CmuxRowState) -> String? {
     switch state {
     case .unreadablePassword: return "Not watching cmux: the saved password can't be read"
     case .badPassword: return "Not watching cmux: its password wasn't accepted"
+    case .denied: return "Not watching cmux: it isn't letting Ephedrine in"
     default: return nil
     }
 }
@@ -144,6 +146,7 @@ public enum FeatureRows {
         case .checking: add(.cmux, "cmux", "Checking…", .dim)
         case .badPassword: add(.cmux, "cmux", "Password not accepted", .warn)
         case .noPasswordInCmux: add(.cmux, "cmux", "Set a password in cmux's Automation settings", .dim)
+        case .denied: add(.cmux, "cmux", "Not letting Ephedrine in", .warn)
         case .notWatched: add(.cmux, "cmux", "Not watched", .dim)
         case .failed: add(.cmux, "cmux", "Not connected", .warn)
         case .connected(let n):

@@ -21,6 +21,9 @@
 #   <sid>~agent-<id> one running subagent (SubagentStart), removed by its
 #                    SubagentStop. Its own lease, renewed by each of the agent's
 #                    hooks: Esc fires no SubagentStop, so it must run out by itself.
+#   <sid>~bg-<id>    a command still running in the background when the turn ended:
+#                    when it was first seen, not an expiry. The app applies the
+#                    limit you set, so a server doesn't get a fresh one each turn.
 #   <sid>~wait       "<since> question|permission|limit <folder>": it asked
 #                    something and has no answer. Any later hook of the session
 #                    clears it. Approving a tool fires no hook until the tool is
@@ -65,7 +68,9 @@ event=$(field hook_event_name)
 tid=$(field tool_use_id | clean)
 aid=$(field agent_id | clean)
 tool=""
+odd=""
 if [ -z "$sid" ]; then
+    odd=1
     # plutil refuses the whole thing over one odd value (a \u0000 or half an
     # emoji in a tool's output). These fields come before the tool's input,
     # and its id after the output, where the last one there is counts.
@@ -127,12 +132,90 @@ note_place() {
     ) 2>/dev/null
 }
 
+# The commands Claude Code still runs in the background as its turn ends (Stop's
+# background_tasks, seen with 2.1.358). When one is done, Claude Code starts a
+# turn by itself, and that turn's Stop no longer lists it. Fails when the list
+# isn't there: an older Claude Code, or it couldn't tell.
+background_ids() {
+    if [ -n "$odd" ]; then   # inside a text every quote has a backslash, so this only finds the list itself
+        case "$input" in *'"background_tasks":['*) ;; *) return 1 ;; esac
+        printf '%s' "${input#*\"background_tasks\":[}" | LC_ALL=C grep -oE '[{]"id":"[A-Za-z0-9._-]+","type":"(shell|monitor)"' | cut -d'"' -f4
+        return 0
+    fi
+    many=$(field background_tasks)   # of a list, that's how long it is
+    case "$many" in ''|*[!0-9]*) return 1 ;; esac
+    i=0
+    while [ "$i" -lt "$many" ]; do
+        case "$(field "background_tasks.$i.type")" in shell|monitor) field "background_tasks.$i.id" | clean; echo ;; esac
+        i=$(( i + 1 ))
+    done
+}
+note_background() {
+    running=$(background_ids) || return 0
+    for b in $running; do [ -e "$mark~bg-$b" ] || echo "$now" > "$mark~bg-$b"; done
+    for f in "$mark~bg-"*; do
+        [ -e "$f" ] || continue
+        printf '%s\n' "$running" | grep -qxF -- "${f##*~bg-}" || rm -f "${f:?}"
+    done
+}
+
+# At the level of a usage limit you set, Ephedrine leaves pause/<agent>: when it
+# runs out (renewed while the app runs), which pause it is, and what to say.
+# True when this event is where the session stops; the answer is on stdout.
+# Claude Code ends the turn after the call that just ran. A subagent's answer
+# ends only the subagent, so every event of a stopped session gets one. Codex
+# can't be stopped from a hook, so its next call is refused with the reason.
+# stopped/<sid> says who was stopped, for the app to continue. Your next message
+# there goes on: anyway/<sid> keeps that for the rest of this pause.
+pause="$HOME/.claude/ephedrine/pause"
+paused() {
+    case "$event" in
+        UserPromptSubmit)
+            [ -e "$pause/stopped/${sid:?}" ] || return 1
+            # A background agent or command that's done starts a turn by itself: that
+            # isn't you (2.1.358 hands an agent's report over as an <agent-message>).
+            case "$(field prompt)" in *"<task-notification>"*|*"<agent-message "*) return 1 ;; esac
+            mkdir -p "$pause/anyway" && mv -f "$pause/stopped/${sid:?}" "$pause/anyway/${sid:?}"
+            return 1 ;;
+        PostToolUse|PostToolUseFailure) [ -z "$agent" ] || return 1 ;;
+        PreToolUse) [ "$agent" = "codex" ] || return 1 ;;
+        *) return 1 ;;
+    esac
+    [ -f "$pause/${agent:-claude}" ] || return 1
+    until=""; id=""; why=""
+    { read -r until; read -r id; read -r why; } < "$pause/${agent:-claude}"
+    case "$until" in ''|*[!0-9]*) return 1 ;; esac
+    [ "$now" -lt "$until" ] || return 1
+    [ "$(cat "$pause/anyway/${sid:?}" 2>/dev/null)" = "$id" ] && return 1
+    mkdir -p "$pause/stopped" && printf '%s\n' "$id" > "$pause/stopped/${sid:?}"
+    why=$(printf '%s' "${why:-Paused by Ephedrine}" | LC_ALL=C tr -cd ' -~' | tr -d '"\\')
+    if [ -n "$agent" ]; then
+        printf '{"hookSpecificOutput":{"hookEventName":"PreToolUse","permissionDecision":"deny","permissionDecisionReason":"%s"}}\n' "$why"
+    else
+        printf '{"continue":false,"stopReason":"%s"}\n' "$why"
+    fi
+}
+if [ "$action" = "busy" ] && paused; then
+    [ -n "$agent" ] && exit 0   # refused, so no call to mark; its Stop ends the turn
+    # Neither the turn nor the subagent gets a Stop of its own after this.
+    if [ -n "$aid" ]; then event=SubagentStop; else action=idle; event=Interrupt; fi
+fi
+
 case "$action" in
     busy)
         # A subagent hands its report over with a tool call, and that call's
         # PostToolUse comes just after its SubagentStop (2026-12-21: 60 ms), so
         # it put the marker back and a finished agent held the Mac for 30 minutes.
-        [ "$tool" = "SubagentHandback" ] && exit 0
+        # For an agent that looks up web pages it's the only sign of its end: no
+        # SubagentStop comes (2.1.358, 2026-12-24), and its mark stayed for 30 minutes.
+        if [ "$tool" = "SubagentHandback" ]; then
+            [ "$event" = "PostToolUse" ] && [ -n "$aid" ] && rm -f "${mark:?}~agent-$aid" "${mark:?}~sub-$aid."*
+            exit 0
+        fi
+        # Claude Code's own helper ends about 0.5 s after Stop, with no type and no
+        # SubagentStart (2.1.358, 2026-12-24). It isn't work: it made every finished
+        # chat count as working for 5 more minutes.
+        [ "$event" = "SubagentStop" ] && [ -n "$aid" ] && [ ! -e "$mark~agent-$aid" ] && [ -z "$(field agent_type)" ] && exit 0
         expiry=$(( now + lease ))
         case "$event" in
             PostToolUse|PostToolUseFailure)
@@ -164,16 +247,18 @@ case "$action" in
         fi
         ;;
     idle)
-        if [ "$event" = "SessionEnd" ]; then rm -f "${place:?}"; elif [ -e "$place" ]; then touch "$place"; fi
+        if [ "$event" = "SessionEnd" ]; then rm -f "${place:?}" "$pause/stopped/${sid:?}" "$pause/anyway/${sid:?}"; elif [ -e "$place" ]; then touch "$place"; fi
         keep_agents=""
         [ "$event" = "Stop" ] && keep_agents=1
         if [ "$event" = "Interrupt" ]; then
             echo "$now" > "$mark~stopped"   # before the markers go, so the app never sees just "gone"
             [ -z "$agent" ] && keep_agents=1
         fi
+        [ "$event" = "Stop" ] && note_background
         rm -f "${mark:?}"
         for f in "$mark~"*; do
             case "$f" in
+                *"~bg-"*) [ "$event" = "SessionEnd" ] || continue ;;   # Esc leaves them running
                 *"~stopped") [ "$event" = "Interrupt" ] && continue ;;
                 *"~agent-"*) [ -n "$keep_agents" ] && continue ;;
                 # A background agent's long build outlives the main turn. After Esc

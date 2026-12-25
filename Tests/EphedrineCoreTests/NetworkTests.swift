@@ -40,7 +40,7 @@ import Foundation
 }
 
 @Test func tmuxSettingsDefaultAndPersist() {
-    let d = UserDefaults(suiteName: "tmux-\(UUID().uuidString)")!
+    let d = scratchDefaults()
     let s = AppSettings(defaults: d)
     #expect(s.tmuxTargets.isEmpty && !s.tmuxPressEnter && s.outageNudgeSeconds == 90)
     s.addTmuxTarget("  work:1.0 "); s.addTmuxTarget("work:1.0"); s.addTmuxTarget("   ")

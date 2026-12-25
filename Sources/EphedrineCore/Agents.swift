@@ -158,6 +158,14 @@ public func agentForSession(_ sid: String) -> CodingAgent {
     return .claude
 }
 
+/// The start of a session's own id, for the log: "0a1b2c3d", "ses_0a0b0c0d".
+/// (Counting from its end cut "opencode-ses_…" into "ncode-se".)
+public func shortSessionID(_ sid: String) -> String {
+    let agent = agentForSession(sid)
+    let own = agent == .claude ? sid[...] : sid.dropFirst(agent.markerPrefix.count)
+    return String(own.prefix(own.hasPrefix("ses_") ? 12 : 8))
+}
+
 /// The menu's status line while sessions are live: "Awake, Claude is working",
 /// "Awake, Codex is working (2 sessions)", "Awake, Claude Code and Codex are working".
 public func workingStatus(sessions: [String]) -> String {
