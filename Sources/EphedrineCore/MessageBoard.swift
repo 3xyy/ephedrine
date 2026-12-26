@@ -19,7 +19,8 @@ public struct MessageState: Codable, Equatable, Sendable {
     public mutating func typedContinue(_ at: Date) { continued = (continued ?? []).suffix(499) + [at] }
     /// Whether Ephedrine typed it, not you. It's noted once it's sent, which takes a few seconds; the chat has its own time.
     func isOwnContinue(_ i: ChatItem) -> Bool {
-        i.kind == .you && i.text.trimmingCharacters(in: .whitespacesAndNewlines) == "continue" && (continued ?? []).contains { (-20...30).contains(i.at.timeIntervalSince($0)) }
+        guard i.kind == .you, let continued, i.text.trimmingCharacters(in: .whitespacesAndNewlines) == "continue" else { return false }
+        return continued.contains { (at: Date) -> Bool in (-20...30).contains(i.at.timeIntervalSince(at)) }
     }
 
     public enum Move: String, Sendable { case done, later, back }
@@ -250,7 +251,10 @@ public func messagesPage(_ rows: [[MessageRow]], all: Bool, keep: Set<String> = 
 /// Then what you put off, by when it comes back.
 public func pinnedMessages(_ rows: [[MessageRow]], state: MessageState) -> [MessageRow] {
     let all = inTime(rows.flatMap { $0 }), waiting = all.filter { $0.shelf == .waiting }
-    return waiting.filter { !$0.isCommand } + waiting.filter(\.isCommand) + all.filter { $0.shelf == .later }.sorted { (state.later[$0.item.id] ?? .distantFuture) < (state.later[$1.item.id] ?? .distantFuture) }
+    func back(_ r: MessageRow) -> Date { state.later[r.item.id] ?? .distantFuture }
+    let later: [MessageRow] = all.filter { $0.shelf == .later }.sorted { back($0) < back($1) }
+    let asked: [MessageRow] = waiting.filter { !$0.isCommand }, commands: [MessageRow] = waiting.filter { $0.isCommand }
+    return asked + commands + later
 }
 
 // ── Search ──
@@ -297,7 +301,13 @@ func foldedText(_ s: String) -> String {
 /// Everything of a message the search looks in.
 public func searchable(_ r: MessageRow, session: String) -> [UInt8] {
     let i = r.item
-    let parts = [i.text, i.code ?? "", i.output ?? "", r.who, session] + i.files.map(\.path) + i.questions.flatMap { [$0.text, $0.answer ?? ""] + $0.options.map { $0.label + " " + $0.why } }
+    // One by one: as a single expression it takes an older compiler too long.
+    var parts: [String] = [i.text, i.code ?? "", i.output ?? "", r.who, session]
+    for f in i.files { parts.append(f.path) }
+    for q in i.questions {
+        parts.append(q.text); parts.append(q.answer ?? "")
+        for o in q.options { parts.append(o.label + " " + o.why) }
+    }
     return Array(plainText(parts.joined(separator: "\n")).utf8)
 }
 

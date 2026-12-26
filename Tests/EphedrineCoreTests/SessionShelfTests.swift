@@ -140,15 +140,26 @@ private func shelf(_ s: ChatSession, hidden: Set<String> = []) -> SessionShelf {
     // git-lfs put there by itself is no stranger.
     g("config", "filter.lfs.clean", "git-lfs clean -- %f"); g("config", "filter.lfs.process", "git-lfs filter-process"); #expect(look() == "a.txt")
     g("config", "filter.lfs.clean", "touch '\(ran)'"); #expect(look().contains("“lfs”"))
+    // Settings too long to be read whole are no settings that were looked at.
+    g("config", "--unset", "filter.lfs.clean"); g("config", "filter.lfs.process", "git-lfs filter-process"); #expect(look() == "a.txt")
+    let h = try FileHandle(forWritingTo: URL(fileURLWithPath: d + "/.git/config")); h.seekToEndOfFile()
+    h.write(Data(("[long]\n" + String(repeating: "\tx = " + String(repeating: "y", count: 1000) + "\n", count: 1100) + "[filter \"x.y=z\"]\n\tclean = touch '\(ran)'; cat\n").utf8)); try h.close()
+    #expect(look().contains("couldn't compare") && !FileManager.default.fileExists(atPath: ran))
 }
 
 @Test func onlyFiltersOfYourOwnSettingsAreRun() {
-    func own(_ l: [(String, String)]) -> String? { ownFilter(l.map { $0.0 + "\0" + $0.1 + "\0" }.joined()) }
+    func own(_ l: [(String, String)]) -> String? { ownFilter(Data(l.map { $0.0 + "\0" + $0.1 + "\0" }.joined().utf8)) }
     #expect(own([]) == nil && own([("global", "filter.a.clean\nx"), ("system", "filter.b.process\ny"), ("local", "core.bare\nfalse"), ("local", "filter.a.smudge\nx")]) == nil)
     #expect(own([("local", "filter.a.clean\nx")]) == "a" && own([("worktree", "filter.A b.process\nx")]) == "A b" && own([("unknown", "filter.a.clean\nx")]) == "a")
     // The same as in your own settings is yours, another program under that name isn't.
     #expect(own([("global", "filter.a.clean\nx"), ("local", "filter.a.clean\nx")]) == nil && own([("global", "filter.a.clean\nx"), ("local", "filter.a.clean\nz")]) == "a" && own([("global", "filter.a.clean\nx"), ("local", "filter.a.process\nx")]) == "a")
     #expect(own([("local", "filter.a.clean\n")]) == nil && own([("local", "filter.a.clean")]) == nil)   // empty: git runs nothing
+    // Byte for byte, as git reads it: a mark over the dot makes it another letter only to Swift, and two spellings of é are two names.
+    #expect(own([("local", "filter.\u{301}.clean\nx")]) == "\u{301}" && own([("local", "filter.a\u{301}.process\nx")]) == "a\u{301}" && own([("local", "filter.a.clean\n\u{301}x")]) == "a")
+    #expect(own([("global", "filter.\u{E9}.clean\nx"), ("local", "filter.e\u{301}.clean\nx")]) != nil && own([("global", "filter.a.clean\n\u{E9}"), ("local", "filter.a.clean\ne\u{301}")]) == "a")
+    // git-lfs runs programs of its own, whatever the case of their name.
+    #expect(own([("local", "lfs.extension.x.clean\nx")]) == "lfs.extension.x" && own([("local", "lfs.Extension.x.clean\nx")]) == "lfs.Extension.x" && own([("local", "lfs.extension.x.smudge\nx"), ("local", "lfs.url\nx")]) == nil)
+    #expect(own([("global", "lfs.extension.x.clean\nx"), ("local", "lfs.extension.x.clean\nx")]) == nil)
 }
 
 @Test func gitSaysWhatIsntCommitted() throws {

@@ -62,3 +62,13 @@ private func typed(_ s: [TypeStep]) -> String { s.map { switch $0 { case .text(l
     #expect(composeReply("Thanks", [a, b, c]) == "My comments on your message from 9:00:\n\n> one\nVerify this\n\n> two\nno\nreally\n\nOn your message from 9:05:\n\n> three\n\nIn general:\nThanks")
     #expect(composeReply(" ", [a, b]).hasSuffix("> two\nno\nreally"))
 }
+
+/// cmux reads bytes: "\\n" is Enter to it, also when the n carries an accent and so is another letter to Swift.
+@Test func noPieceHasAKeyInIt() {
+    for t in ["a\\nb", "a\\n\u{301}b", "\\r\u{308}", "x\\\\t\u{20DD}", "\\\u{301}n", String(repeating: "é", count: 199) + "\\n\u{301}"] {
+        let p = typedPieces(t)
+        #expect(p.joined().utf8.elementsEqual(t.utf8), "\(t.debugDescription)")
+        for x in p { let b = Array(x.utf8); #expect(!zip(b, b.dropFirst()).contains { $0 == 0x5C && [0x6E, 0x72, 0x74].contains($1) }, "\(x.debugDescription)") }
+    }
+    #expect(typedPieces("C:\\Users") == ["C:\\Users"])
+}

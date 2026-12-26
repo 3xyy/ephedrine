@@ -123,17 +123,28 @@ public func runGit(_ git: String, _ args: [String], in folder: String, limit: In
 }
 
 /// A filter only the repository's own settings name: `git diff` would run its program. One that's the same in your settings
-/// isn't meant, nor git-lfs. `list`: `git config -z --show-scope --list`, "scope\0name\nvalue\0" each.
-func ownFilter(_ list: String) -> String? {
-    let p = list.split(separator: "\0", omittingEmptySubsequences: false).map(String.init)
-    var yours = ["filter.lfs.clean": "git-lfs clean -- %f", "filter.lfs.process": "git-lfs filter-process"], found: [(key: String, value: String)] = []
+/// isn't meant, nor git-lfs, but what that one would run in turn is. `list`: `git config -z --show-scope --list`, "scope\0name\nvalue\0"
+/// each. Compared byte by byte, as git does: to Swift some names are the same, or don't begin with "filter.", that to git do.
+func ownFilter(_ list: Data) -> String? {
+    typealias Bytes = [UInt8]
+    let filter = Bytes("filter.".utf8), ext = Bytes("lfs.extension.".utf8), clean = Bytes(".clean".utf8), process = Bytes(".process".utf8)
+    let p: [Bytes] = list.split(separator: 0, omittingEmptySubsequences: false).map { Bytes($0) }
+    let trusted: Set<Bytes> = [Bytes("system".utf8), Bytes("global".utf8), Bytes("command".utf8)]
+    var yours: [Bytes: Bytes] = [filter + Bytes("lfs".utf8) + clean: Bytes("git-lfs clean -- %f".utf8), filter + Bytes("lfs".utf8) + process: Bytes("git-lfs filter-process".utf8)]
+    var found: [(key: Bytes, value: Bytes, name: Bytes)] = []
     for n in stride(from: 0, to: p.count - 1, by: 2) {
-        let kv = p[n + 1].split(separator: "\n", maxSplits: 1, omittingEmptySubsequences: false).map(String.init)
-        guard kv[0].hasPrefix("filter."), kv[0].hasSuffix(".clean") || kv[0].hasSuffix(".process") else { continue }
-        let value = kv.count > 1 ? kv[1] : ""
-        if ["system", "global", "command"].contains(p[n]) { yours[kv[0]] = value } else if !value.isEmpty { found.append((kv[0], value)) }
+        let end = p[n + 1].firstIndex(of: 0x0A) ?? p[n + 1].count
+        let key = Bytes(p[n + 1][..<end]), value = Bytes(p[n + 1][min(end + 1, p[n + 1].count)...])
+        let small: Bytes = key.map { (0x41...0x5A).contains($0) ? $0 + 32 : $0 }
+        let name: Bytes
+        if key.starts(with: filter), key.count > filter.count + clean.count, key.suffix(clean.count).elementsEqual(clean) { name = Bytes(key[filter.count..<(key.count - clean.count)]) }
+        else if key.starts(with: filter), key.count > filter.count + process.count, key.suffix(process.count).elementsEqual(process) { name = Bytes(key[filter.count..<(key.count - process.count)]) }
+        else if small.starts(with: ext), small.suffix(clean.count).elementsEqual(clean) { name = Bytes(key.dropLast(clean.count)) }
+        else { continue }
+        if trusted.contains(p[n]) { yours[key] = value } else if !value.isEmpty { found.append((key, value, name)) }
     }
-    return found.first { yours[$0.key] != $0.value }.map { String($0.key.dropFirst(7).dropLast($0.key.hasSuffix(".clean") ? 6 : 8)) }
+    for f in found where yours[f.key] != f.value { return String(decoding: f.name, as: UTF8.self) }
+    return nil
 }
 
 public enum GitAnswer: Equatable, Sendable { case files(root: String, [GitFile], cut: Bool), no(String) }
@@ -155,8 +166,8 @@ public func lookAtGit(_ folder: String, places: [String] = gitPlaces) -> GitAnsw
         return .no("There's nothing to compare with: git says this session's folder isn't in a repository, or it didn't answer in time.")
     }
     let slow = "Git couldn't compare the files: it took too long, or part of the repository isn't on this Mac."
-    guard let settings = ask(["config", "-z", "--show-scope", "--list"], in: root) else { return .no(slow) }
-    if let f = ownFilter(settings) { return .no("Ephedrine doesn't compare here: this repository's own settings would have git run a program on its files (the filter “\(f.prefix(40))”).") }
+    guard let settings = runGit(git, ["config", "-z", "--show-scope", "--list"], in: root, limit: 1 << 20), !settings.cut else { return .no(slow) }
+    if let f = ownFilter(settings.out) { return .no("Ephedrine doesn't compare here: this repository's own settings would have git run a program on its files (the filter “\(f.prefix(40))”).") }
     // Before the first commit everything is new.
     guard let base = ask(["rev-parse", "--verify", "--quiet", "HEAD"], in: root) ?? ask(["hash-object", "-t", "tree", "/dev/null"], in: root),
           let d = runGit(git, gitDiff + [base.trimmingCharacters(in: .newlines), "--"], in: root) else { return .no(slow) }

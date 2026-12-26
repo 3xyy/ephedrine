@@ -31,8 +31,13 @@ public func typedPieces(_ line: String, most: Int = 400) -> [String] {
     var out: [String] = [], piece = "", size = 0
     for c in line {
         let n = String(c).utf8.count
-        if !piece.isEmpty, size + n > most || (piece.last == "\\" && "nrt".contains(c)) { out.append(piece); piece = ""; size = 0 }
-        piece.append(c); size += n
+        if !piece.isEmpty, size + n > most { out.append(piece); piece = ""; size = 0 }
+        // By code point: an n with an accent is another letter here, but not to cmux.
+        for u in c.unicodeScalars {
+            if piece.unicodeScalars.last == "\\", u == "n" || u == "r" || u == "t" { out.append(piece); piece = ""; size = 0 }
+            piece.unicodeScalars.append(u)
+        }
+        size += n
     }
     return piece.isEmpty ? out : out + [piece]
 }

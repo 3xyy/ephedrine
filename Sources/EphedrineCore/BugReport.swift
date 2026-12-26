@@ -39,18 +39,23 @@ public func bugReport(_ f: BugReportFacts, settings: AppSettings) -> String {
                f.lidSetup ? "set up" : "not set up"].compactMap { $0 }.joined(separator: ", ")
     let held = !f.holdingMac ? "nothing" : f.holdingScreen ? "Mac and screen" : "Mac"
     let work = f.working.sorted { $0.key < $1.key }.map { "\($0.key) \($0.value)" }.joined(separator: ", ")
-    var lines = [
+    // Said apart from the list: as one expression it takes an older compiler too long.
+    let off: String = !f.sleepDisabled ? "no" : f.sleepDisabledByUs ? "yes, by Ephedrine" : "yes, not by Ephedrine"
+    let stopped: String = f.stopped.map { " (stopped: \($0))" } ?? "", waiting: String = f.waiting > 0 ? ", waiting \(f.waiting)" : ""
+    let hooks: String = f.hooks.map { "\($0.name) \($0.state.lowercased())" }.joined(separator: ", ")
+    let tabs: String = f.terminalTabs < 0 ? "not yet" : String(f.terminalTabs)
+    var lines: [String] = [
         "Ephedrine \(f.version) (\(f.build))",
         "macOS \(f.macOS), \(f.model)",
         "Power: \(power)",
         "Heat: \(f.thermal.lowercased())",
         "Lid: \(lid)",
-        "Sleep switched off: \(f.sleepDisabled ? (f.sleepDisabledByUs ? "yes, by Ephedrine" : "yes, not by Ephedrine") : "no")",
-        "Keeping awake: \(held)" + (f.stopped.map { " (stopped: \($0))" } ?? ""),
-        "Working: \(work.isEmpty ? "none" : work)" + (f.waiting > 0 ? ", waiting \(f.waiting)" : ""),
-        "Hooks: " + (f.hooks.isEmpty ? "none" : f.hooks.map { "\($0.name) \($0.state.lowercased())" }.joined(separator: ", ")),
+        "Sleep switched off: \(off)",
+        "Keeping awake: \(held)\(stopped)",
+        "Working: \(work.isEmpty ? "none" : work)\(waiting)",
+        "Hooks: \(hooks.isEmpty ? "none" : hooks)",
         "Notifications: \(f.notifications)",
-        "Terminal tabs read: \(f.terminalTabs < 0 ? "not yet" : String(f.terminalTabs))",
+        "Terminal tabs read: \(tabs)",
         "",
         "Settings:",
     ]

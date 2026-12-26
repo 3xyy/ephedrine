@@ -27,7 +27,9 @@ func asideFile(_ path: String, cwd: String) -> Bool {
 public func sessionShelf(_ s: ChatSession, hidden: Set<String> = [], named: (ChatItem) -> [NamedFile]) -> SessionShelf {
     var files: [String: ShelfFile] = [:], recent: [String: ShelfFile] = [:], links: [String: ShelfLink] = [:]
     let lastYours = s.items.last { $0.kind == .you }?.at ?? .distantPast
-    let all = (s.items.map { ($0, "") } + s.agents.flatMap { a in a.items.map { ($0, a.name) } }).filter { !hidden.contains($0.0.id) }.sorted { $0.0.at < $1.0.at }
+    var all: [(ChatItem, String)] = s.items.map { ($0, "") }
+    for a in s.agents { for i in a.items { all.append((i, a.name)) } }
+    all = all.filter { !hidden.contains($0.0.id) }.sorted { $0.0.at < $1.0.at }
     func note(_ f: FileChange, _ i: ChatItem, _ who: String, _ n: Int, in d: inout [String: ShelfFile]) {
         var x = d[f.path].flatMap { $0.wrote ? $0 : nil } ?? ShelfFile(path: f.path, at: i.at, who: who, ref: FileRef(message: i.id, changed: true, n: n))
         x.said = d[f.path]?.said
@@ -68,7 +70,10 @@ public func messageLinks(_ text: String) -> [(url: String, title: String)] {
             if inLink { var deep = 0; url = url.prefix { if $0 == "(" { deep += 1 } else if $0 == ")" { deep -= 1 }; return deep >= 0 } }
             else {
                 while let l = url.last, ".,;:!?'’*_~)]".contains(l) {
-                    if l == ")", url.filter({ $0 == "(" }).count >= url.filter({ $0 == ")" }).count { break }
+                    if l == ")" {
+                        let opened: Int = url.filter { $0 == "(" }.count, closed: Int = url.filter { $0 == ")" }.count
+                        if opened >= closed { break }
+                    }
                     url = url.dropLast()
                 }
             }

@@ -257,7 +257,10 @@ public struct TranscriptParser: Sendable {
     }
 
     /// The plan that waits for a yes.
-    public var openPlan: ChatItem? { open.values.lazy.filter { items.indices.contains($0) }.map { items[$0] }.filter { $0.kind == .plan && !$0.settled }.max { $0.at < $1.at } }
+    public var openPlan: ChatItem? {
+        let plans: [ChatItem] = open.values.compactMap { n in items.indices.contains(n) && items[n].kind == .plan && !items[n].settled ? items[n] : nil }
+        return plans.max { $0.at < $1.at }
+    }
     /// Its text as the file has it now: the dialog shows that one, and you can change it in your editor.
     public mutating func replan(_ id: String, _ text: String) {
         guard let n = items.lastIndex(where: { $0.id == id && $0.kind == .plan && !$0.settled }) else { return }
