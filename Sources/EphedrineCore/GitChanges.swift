@@ -143,8 +143,10 @@ func ownFilter(_ list: Data) -> String? {
         let all = p[n + 1], end = all.firstIndex(of: 0x0A) ?? all.count
         let key = Bytes(all[..<end]), value = Bytes(all[min(end + 1, all.count)...])
         let small = Data(all.map { (0x41...0x5A).contains($0) ? $0 + 32 : $0 })
-        guard let name = named(key, ".clean") ?? named(key, ".process") ?? (small.range(of: ext) != nil ? Bytes("lfs.extension".utf8) : nil) else { continue }
-        if trusted.contains(p[n]) { yours[key] = value } else if !value.isEmpty { found.append((key, value, name)) }
+        let filter: Bytes? = named(key, ".clean") ?? named(key, ".process"), lfs: Bool = small.range(of: ext) != nil
+        guard filter != nil || lfs else { continue }
+        // git runs nothing for an empty value. git-lfs takes the name up to the first "=", so there a name alone can be enough.
+        if trusted.contains(p[n]) { yours[key] = value } else if lfs || !value.isEmpty { found.append((key, value, filter ?? Bytes("lfs.extension".utf8))) }
     }
     for f in found where yours[f.key] != f.value { return String(decoding: f.name, as: UTF8.self) }
     return nil

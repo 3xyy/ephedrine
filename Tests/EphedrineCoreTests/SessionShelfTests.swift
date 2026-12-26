@@ -162,6 +162,9 @@ private func shelf(_ s: ChatSession, hidden: Set<String> = []) -> SessionShelf {
     #expect(own([("local", "lfs.extension.x.clean\nx")]) == "lfs.extension" && own([("local", "lfs.Extension.x.clean\nx")]) == "lfs.extension" && own([("local", "lfs.url\nx"), ("local", "lfs.extensions\nx")]) == nil)
     #expect(own([("local", "user.name\na\nLFS.extension.x.clean=touch y")]) == "lfs.extension")   // it reads line by line
     #expect(own([("global", "lfs.extension.x.clean\nx"), ("local", "lfs.extension.x.clean\nx")]) == nil)
+    // It takes a name up to the first "=", so a setting without a value can hold a program too.
+    #expect(own([("local", "lfs.extension.x.clean=touch y.z")]) == "lfs.extension" && own([("local", "lfs.extension.x.clean=touch y.z\n")]) == "lfs.extension")
+    #expect(own([("global", "lfs.extension.x.clean=touch y.z"), ("local", "lfs.extension.x.clean=touch y.z")]) == nil)
 }
 
 @Test func gitSaysWhatIsntCommitted() throws {
