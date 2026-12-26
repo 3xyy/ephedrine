@@ -99,8 +99,9 @@ private func hunkHead(_ l: String) -> (old: Int, olds: Int, new: Int, news: Int)
 public func runGit(_ git: String, _ args: [String], in folder: String, limit: Int = 8 << 20, seconds: Double = 10) -> (out: Data, cut: Bool)? {
     let p = Process(), pipe = Pipe()
     p.executableURL = URL(fileURLWithPath: git); p.arguments = gitLook + args; p.currentDirectoryURL = URL(fileURLWithPath: folder)
-    // Nothing from the outside changes what git does, it never asks for a password, and what a partial clone lacks isn't fetched.
-    p.environment = ["HOME": NSHomeDirectory(), "PATH": "/opt/homebrew/bin:/usr/local/bin:/usr/bin:/bin", "GIT_OPTIONAL_LOCKS": "0", "GIT_TERMINAL_PROMPT": "0", "GIT_NO_LAZY_FETCH": "1", "GIT_PAGER": "cat", "LC_ALL": "en_US.UTF-8"]
+    // Nothing from the outside changes what git does, it never asks for a password, and what a partial clone lacks
+    // isn't fetched (older ones know only the second setting for that; the repository says which program would fetch it).
+    p.environment = ["HOME": NSHomeDirectory(), "PATH": "/opt/homebrew/bin:/usr/local/bin:/usr/bin:/bin", "GIT_OPTIONAL_LOCKS": "0", "GIT_TERMINAL_PROMPT": "0", "GIT_NO_LAZY_FETCH": "1", "GIT_ALLOW_PROTOCOL": "none", "GIT_PAGER": "cat", "LC_ALL": "en_US.UTF-8"]
     p.standardOutput = pipe; p.standardError = FileHandle.nullDevice; p.standardInput = FileHandle.nullDevice
     guard (try? p.run()) != nil else { return nil }
     // By the clock, not until the pipe ends: something git started could hold it open for good.
@@ -123,24 +124,26 @@ public func runGit(_ git: String, _ args: [String], in folder: String, limit: In
 }
 
 /// A filter only the repository's own settings name: `git diff` would run its program. One that's the same in your settings
-/// isn't meant, nor git-lfs, but what that one would run in turn is. `list`: `git config -z --show-scope --list`, "scope\0name\nvalue\0"
-/// each. Compared byte by byte, as git does: to Swift some names are the same, or don't begin with "filter.", that to git do.
+/// isn't meant, nor git-lfs. That one runs programs too, its extensions, and reads its settings line by line, so a value with
+/// a line break can hold one: any word of them in the repository's settings is enough. `list`: `git config -z --show-scope --list`,
+/// "scope\0name\nvalue\0" each. Compared byte by byte, as git does: to Swift some names are the same, or don't begin with
+/// "filter.", that to git do.
 func ownFilter(_ list: Data) -> String? {
     typealias Bytes = [UInt8]
-    let filter = Bytes("filter.".utf8), ext = Bytes("lfs.extension.".utf8), clean = Bytes(".clean".utf8), process = Bytes(".process".utf8)
-    let p: [Bytes] = list.split(separator: 0, omittingEmptySubsequences: false).map { Bytes($0) }
-    let trusted: Set<Bytes> = [Bytes("system".utf8), Bytes("global".utf8), Bytes("command".utf8)]
-    var yours: [Bytes: Bytes] = [filter + Bytes("lfs".utf8) + clean: Bytes("git-lfs clean -- %f".utf8), filter + Bytes("lfs".utf8) + process: Bytes("git-lfs filter-process".utf8)]
+    func named(_ key: Bytes, _ last: String) -> Bytes? {
+        let a = Bytes("filter.".utf8), z = Bytes(last.utf8)
+        guard key.count >= a.count + z.count, key.starts(with: a), key.suffix(z.count).elementsEqual(z) else { return nil }
+        return Bytes(key[a.count..<(key.count - z.count)])
+    }
+    let ext = Data("lfs.extension.".utf8), trusted: Set<Bytes> = [Bytes("system".utf8), Bytes("global".utf8), Bytes("command".utf8)]
+    var yours: [Bytes: Bytes] = [Bytes("filter.lfs.clean".utf8): Bytes("git-lfs clean -- %f".utf8), Bytes("filter.lfs.process".utf8): Bytes("git-lfs filter-process".utf8)]
     var found: [(key: Bytes, value: Bytes, name: Bytes)] = []
+    let p: [Bytes] = list.split(separator: 0, omittingEmptySubsequences: false).map { Bytes($0) }
     for n in stride(from: 0, to: p.count - 1, by: 2) {
-        let end = p[n + 1].firstIndex(of: 0x0A) ?? p[n + 1].count
-        let key = Bytes(p[n + 1][..<end]), value = Bytes(p[n + 1][min(end + 1, p[n + 1].count)...])
-        let small: Bytes = key.map { (0x41...0x5A).contains($0) ? $0 + 32 : $0 }
-        let name: Bytes
-        if key.starts(with: filter), key.count > filter.count + clean.count, key.suffix(clean.count).elementsEqual(clean) { name = Bytes(key[filter.count..<(key.count - clean.count)]) }
-        else if key.starts(with: filter), key.count > filter.count + process.count, key.suffix(process.count).elementsEqual(process) { name = Bytes(key[filter.count..<(key.count - process.count)]) }
-        else if small.starts(with: ext), small.suffix(clean.count).elementsEqual(clean) { name = Bytes(key.dropLast(clean.count)) }
-        else { continue }
+        let all = p[n + 1], end = all.firstIndex(of: 0x0A) ?? all.count
+        let key = Bytes(all[..<end]), value = Bytes(all[min(end + 1, all.count)...])
+        let small = Data(all.map { (0x41...0x5A).contains($0) ? $0 + 32 : $0 })
+        guard let name = named(key, ".clean") ?? named(key, ".process") ?? (small.range(of: ext) != nil ? Bytes("lfs.extension".utf8) : nil) else { continue }
         if trusted.contains(p[n]) { yours[key] = value } else if !value.isEmpty { found.append((key, value, name)) }
     }
     for f in found where yours[f.key] != f.value { return String(decoding: f.name, as: UTF8.self) }

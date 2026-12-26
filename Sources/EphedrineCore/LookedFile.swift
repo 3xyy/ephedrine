@@ -72,6 +72,8 @@ func pictureType(_ d: Data) -> String? {
 private func shownText(_ d: Data, cut: Bool) -> String? {
     if d.starts(with: [0xFF, 0xFE]) || d.starts(with: [0xFE, 0xFF]) { return String(data: d, encoding: .utf16) }
     guard !d.contains(0) else { return nil }
+    // Only newer macOS leaves out the invisible mark some files begin with.
+    let d = d.starts(with: [0xEF, 0xBB, 0xBF]) ? d.dropFirst(3) : d
     if let s = String(data: d, encoding: .utf8) { return s }
     if cut { for n in 1...3 { if let s = String(data: d.dropLast(n), encoding: .utf8) { return s } } }
     return nil

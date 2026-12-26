@@ -150,6 +150,7 @@ private func shelf(_ s: ChatSession, hidden: Set<String> = []) -> SessionShelf {
 @Test func onlyFiltersOfYourOwnSettingsAreRun() {
     func own(_ l: [(String, String)]) -> String? { ownFilter(Data(l.map { $0.0 + "\0" + $0.1 + "\0" }.joined().utf8)) }
     #expect(own([]) == nil && own([("global", "filter.a.clean\nx"), ("system", "filter.b.process\ny"), ("local", "core.bare\nfalse"), ("local", "filter.a.smudge\nx")]) == nil)
+    #expect(own([("local", "filter..clean\nx")]) == "" && own([("local", "filter..process\nx")]) == "" && own([("local", "filter.clean\nx"), ("local", "filter.process\nx")]) == nil)   // no name is one too
     #expect(own([("local", "filter.a.clean\nx")]) == "a" && own([("worktree", "filter.A b.process\nx")]) == "A b" && own([("unknown", "filter.a.clean\nx")]) == "a")
     // The same as in your own settings is yours, another program under that name isn't.
     #expect(own([("global", "filter.a.clean\nx"), ("local", "filter.a.clean\nx")]) == nil && own([("global", "filter.a.clean\nx"), ("local", "filter.a.clean\nz")]) == "a" && own([("global", "filter.a.clean\nx"), ("local", "filter.a.process\nx")]) == "a")
@@ -158,7 +159,8 @@ private func shelf(_ s: ChatSession, hidden: Set<String> = []) -> SessionShelf {
     #expect(own([("local", "filter.\u{301}.clean\nx")]) == "\u{301}" && own([("local", "filter.a\u{301}.process\nx")]) == "a\u{301}" && own([("local", "filter.a.clean\n\u{301}x")]) == "a")
     #expect(own([("global", "filter.\u{E9}.clean\nx"), ("local", "filter.e\u{301}.clean\nx")]) != nil && own([("global", "filter.a.clean\n\u{E9}"), ("local", "filter.a.clean\ne\u{301}")]) == "a")
     // git-lfs runs programs of its own, whatever the case of their name.
-    #expect(own([("local", "lfs.extension.x.clean\nx")]) == "lfs.extension.x" && own([("local", "lfs.Extension.x.clean\nx")]) == "lfs.Extension.x" && own([("local", "lfs.extension.x.smudge\nx"), ("local", "lfs.url\nx")]) == nil)
+    #expect(own([("local", "lfs.extension.x.clean\nx")]) == "lfs.extension" && own([("local", "lfs.Extension.x.clean\nx")]) == "lfs.extension" && own([("local", "lfs.url\nx"), ("local", "lfs.extensions\nx")]) == nil)
+    #expect(own([("local", "user.name\na\nLFS.extension.x.clean=touch y")]) == "lfs.extension")   // it reads line by line
     #expect(own([("global", "lfs.extension.x.clean\nx"), ("local", "lfs.extension.x.clean\nx")]) == nil)
 }
 
